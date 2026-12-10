@@ -124,15 +124,13 @@ func generate_code(_node: Node, _chain_name: String) -> Dictionary:
 	var target_var := "_group_target_%s" % label
 
 	var code_lines: Array[String] = []
+	var member_vars: Array[String] = []
 	code_lines.append("# Group Actuator")
 	if target_node.is_empty():
 		code_lines.append("var %s: Node = self" % target_var)
 	else:
-		code_lines.append("var %s: Node = find_child(\"%s\", true, false)" % [target_var, _gd_string(target_node)])
-		code_lines.append("if %s == null and get_tree().current_scene:" % target_var)
-		code_lines.append("\t%s = get_tree().current_scene.find_child(\"%s\", true, false)" % [target_var, _gd_string(target_node)])
-		code_lines.append("if %s == null:" % target_var)
-		code_lines.append("\t%s = get_tree().root.find_child(\"%s\", true, false)" % [target_var, _gd_string(target_node)])
+		code_lines.append("var %s: Node = _lb_find_target(\"%s\")" % [target_var, _gd_string(target_node)])
+		_append_target_finder(member_vars)
 
 	code_lines.append("if %s == null:" % target_var)
 	code_lines.append("\tpush_warning(\"Group Actuator: target node not found\")")
@@ -162,4 +160,5 @@ func generate_code(_node: Node, _chain_name: String) -> Dictionary:
 
 	return {
 		"actuator_code": "\n".join(code_lines),
+		"member_vars": member_vars,
 	}

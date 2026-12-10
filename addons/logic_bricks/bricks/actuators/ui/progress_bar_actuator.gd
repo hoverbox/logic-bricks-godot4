@@ -10,7 +10,7 @@ func get_brick_info() -> Dictionary:
 		"name": "Progress Bar",
 		"type": "actuator",
 		"category": "UI",
-		"description": "Sets the value, min, or max of a ProgressBar, Slider, or Range UI node.",
+		"description": "Sets the value, min, or max of a ProgressBar, Slider, or Range UI node, or reads its current value into a variable.",
 		"menu_order": 110,
 		"domain": "ui"
 	}
@@ -38,4 +38,6 @@ func get_field_visibility_rules(context_node: Node) -> Dictionary:
 					shown[child] = set_max
 				"transition_speed":
 					shown[child] = transition and set_value
+				"store_as":
+					shown[child] = bool(properties.get("store_value", false))
 	return shown

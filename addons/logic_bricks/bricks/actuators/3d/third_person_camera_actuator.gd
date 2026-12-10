@@ -2,6 +2,8 @@
 
 extends "res://addons/logic_bricks/core/logic_brick.gd"
 
+const RacingCamera = preload("res://addons/logic_bricks/core/racing_camera_helper.gd")
+
 ## Third Person Camera Actuator
 ## The camera itself lives in res://addons/logic_bricks/runtime/third_person_camera.gd.
 ## The generated code makes one, sets the settings that differ from its
@@ -37,6 +39,9 @@ func _initialize_properties() -> void:
 		"joy_stick":          "right",  # left, right
 		"joy_deadzone":       0.15,
 		"joy_sensitivity":    100.0,
+		# Lock-On: turn behind the player to face the target
+		"lock_on_framing":    false,
+		"lock_on_turn_speed": 6.0,
 		# Wall avoidance (SpringArm3D)
 		"avoid_walls":        false,
 		"camera_distance":    0.0,      # 0 = keep the camera's distance from the scene
@@ -52,9 +57,10 @@ func _initialize_properties() -> void:
 		"release_mouse_escape": true,
 		"recapture_mouse_click": true,
 	}
+	properties.merge(RacingCamera.DEFAULTS)
 
 
-func get_property_definitions() -> Array:
+func _camera_property_definitions() -> Array:
 	return [
 		{
 			"name": "camera_node_name", "required": true, "required_label": "a Camera3D node name",
@@ -105,6 +111,11 @@ func get_property_definitions() -> Array:
 		{"name": "pitch_min", "type": TYPE_FLOAT, "hint": PROPERTY_HINT_RANGE, "hint_string": "-90.0,0.0,1.0",  "default": -60.0},
 		{"name": "pitch_max", "type": TYPE_FLOAT, "hint": PROPERTY_HINT_RANGE, "hint_string": "0.0,90.0,1.0",   "default": 30.0},
 
+		# ── Lock-On ──
+		{"name": "lock_on_group", "type": TYPE_NIL, "hint": 999, "hint_string": "Lock-On"},
+		{"name": "lock_on_framing", "type": TYPE_BOOL, "default": false},
+		{"name": "lock_on_turn_speed", "type": TYPE_FLOAT, "hint": PROPERTY_HINT_RANGE, "hint_string": "0.5,20.0,0.5", "default": 6.0, "visible_if": {"lock_on_framing": true}},
+
 		# ── Wall Avoidance ──
 		{"name": "wall_group", "type": TYPE_NIL, "hint": 999, "hint_string": "Wall Avoidance"},
 		{"name": "avoid_walls", "type": TYPE_BOOL, "default": false},
@@ -136,7 +147,7 @@ func get_property_definitions() -> Array:
 	]
 
 
-func get_tooltip_definitions() -> Dictionary:
+func _camera_tooltip_definitions() -> Dictionary:
 	return {
 		"_description":       "Third-person camera setup:\n1. Add a Node3D named CameraPivot near the character's head/shoulders.\n2. Add a Camera3D and place it behind/above the pivot.\n3. Choose both nodes with the dropdowns below. They may live anywhere in the scene.\n4. Run this action continuously (for example Always → AND → 3rd Person Camera).\nThe brick handles mouse/gamepad orbit and pitch clamp. Turn on Avoid Walls (Wall Avoidance group) so walls never block the view.",
 		"camera_node_name":    "Camera3D used by the third-person rig. Choose it from anywhere in the edited scene.",
@@ -154,6 +165,8 @@ func get_tooltip_definitions() -> Dictionary:
 		"export_invert":      "Expose invert flags as @export vars for runtime toggling.",
 		"pitch_min":          "Maximum look-down angle in degrees (negative = below horizon).",
 		"pitch_max":          "Maximum look-up angle in degrees.",
+		"lock_on_framing":    "While this node has a Lock-On target (Lock-On action), the camera swings around behind it to face the target, so both stay in view. Mouse/stick turning resumes when the lock ends.",
+		"lock_on_turn_speed": "How quickly the camera swings behind the player while locked on.",
 		"avoid_walls":        "Pull the camera in front of walls and other obstacles between it and the pivot (uses a SpringArm3D added when the game starts). The character's own colliders are ignored.\nTip: put small props and foliage on a layer that is not in Collision Mask so the camera ignores them.",
 		"camera_distance":    "Normal distance from the pivot to the camera when nothing is in the way.\n0 = keep the distance the camera already has in the scene.",
 		"collision_mask":     "Which physics layers block the camera: layer numbers (1, 3) or layer names from Project Settings > Layer Names > 3D Physics, separated by commas.",
@@ -254,7 +267,7 @@ const WALL_SETTINGS := [
 ]
 
 
-func generate_code(node: Node, chain_name: String) -> Dictionary:
+func _generate_camera_code(node: Node, chain_name: String) -> Dictionary:
 	var pivot_node_name = str(properties.get("pivot_node_name", "CameraPivot")).strip_edges()
 	var camera_node_name = str(properties.get("camera_node_name", "Camera3D")).strip_edges()
 	var input_mode = str(properties.get("input_mode", "mouse")).to_lower()
@@ -292,6 +305,9 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 	}
 	if avoid_walls:
 		flags["avoid_walls"] = [true, false]
+	var lock_on_framing := bool(properties.get("lock_on_framing", false))
+	if lock_on_framing:
+		flags["lock_on_framing"] = [true, false]
 	for key in flags:
 		if flags[key][0] != flags[key][1]:
 			settings.append("%s.%s = %s" % [rig, key, str(flags[key][0]).to_lower()])
@@ -313,6 +329,8 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 			settings.append("%s.%s = true" % [rig, key])
 
 	var numbers: Array = NUMBER_SETTINGS.duplicate()
+	if lock_on_framing:
+		numbers.append(["lock_on_turn_speed", "lock_on_turn_speed", 6.0, 2])
 	if avoid_walls:
 		numbers.append_array(WALL_SETTINGS)
 	for entry in numbers:
@@ -362,3 +380,28 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 	if use_mouse:
 		result["methods"] = ["input_handler::if %s: %s.input(event)" % [rig, rig]]
 	return result
+
+
+func get_property_definitions() -> Array:
+	var definitions := _camera_property_definitions()
+	definitions.append_array(RacingCamera.property_definitions())
+	return definitions
+
+
+func get_tooltip_definitions() -> Dictionary:
+	var tips := _camera_tooltip_definitions()
+	tips.merge(RacingCamera.tooltips())
+	return tips
+
+
+func generate_code(node: Node, chain_name: String) -> Dictionary:
+	var result := _generate_camera_code(node, chain_name)
+	var label = instance_name if not instance_name.is_empty() else brick_name
+	label = label.to_lower().replace(" ", "_")
+	var regex = RegEx.new()
+	regex.compile("[^a-z0-9_]")
+	label = regex.sub(label, "", true)
+	if label.is_empty():
+		label = chain_name
+	var rig := "_%s_rig" % label
+	return RacingCamera.wrap(self, result, "(%s.camera if %s else null)" % [rig, rig], "self")

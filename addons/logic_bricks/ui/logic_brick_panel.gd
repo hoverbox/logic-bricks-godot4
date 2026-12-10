@@ -5,6 +5,7 @@ extends VBoxContainer
 ## Visual node graph editor for connecting logic bricks
 
 const BrickGraphNode    = preload("res://addons/logic_bricks/ui/brick_graph_node.gd")
+const LogicBrickManager = preload("res://addons/logic_bricks/core/logic_brick_manager.gd")
 const VariableUtils = preload("res://addons/logic_bricks/core/logic_brick_variable_utils.gd")
 const BrickRegistry = preload("res://addons/logic_bricks/core/brick_registry.gd")
 const DocumentationHelper = preload("res://addons/logic_bricks/core/documentation_helper.gd")
@@ -15,11 +16,13 @@ const ConnectionsHelper = preload("res://addons/logic_bricks/ui/panel_connection
 const BricksHelper = preload("res://addons/logic_bricks/ui/panel_bricks_helper.gd")
 const SelectionHelper = preload("res://addons/logic_bricks/ui/panel_selection_helper.gd")
 const VersionHelper = preload("res://addons/logic_bricks/ui/panel_version_helper.gd")
+const PacksHelper = preload("res://addons/logic_bricks/ui/panel_packs_helper.gd")
 const GraphSnapshot = preload("res://addons/logic_bricks/core/graph_snapshot.gd")
 const NodeReferenceSync = preload("res://addons/logic_bricks/core/node_reference_sync.gd")
 const VariablesHelper = preload("res://addons/logic_bricks/ui/panel_variables_helper.gd")
 const StatesHelper = preload("res://addons/logic_bricks/ui/panel_states_helper.gd")
 const ExportHelper = preload("res://addons/logic_bricks/ui/panel_export_helper.gd")
+const GraphCache = preload("res://addons/logic_bricks/ui/panel_graph_cache.gd")
 
 var manager = null
 var editor_interface = null
@@ -48,9 +51,16 @@ var _popout_button: Button         # Toggles floating window
 var _popout_window: Window = null  # The detached floating window (null when docked)
 var _main_hsplit: HSplitContainer  # The bottom-panel hsplit (kept as member for re-docking)
 var _graph_column: VBoxContainer  # Graph, graph toolbar, and instance controls move together
+var _graph_toolbar: PanelContainer  # Zoom/minimap bar of the shown graph + View State filter
+var _graph_menus: HBoxContainer  # Holds each GraphEdit's zoom/minimap bar; only the shown one is visible
+## The node whose bricks graph_edit currently holds (null when it holds none,
+## e.g. for an unsupported node). Leaving a node only saves the graph when it
+## belongs to that node.
+var _graph_loaded_for: Node = null
 var _toolbar_separator: HSeparator  # Separator above the toolbar (moved with toolbar)
 var _toolbar: HBoxContainer         # Bottom toolbar with Add Frame / Apply Code (moved on popout)
 var _apply_code_button: Button = null
+var _apply_code_in_progress := false
 var _has_unapplied_changes: bool = false
 var _dirty_indicator_token: int = 0
 var _apply_validation_active: bool = false
@@ -63,7 +73,7 @@ var add_menu: PopupMenu
 var sensors_menu: PopupMenu
 var controllers_menu: PopupMenu
 var actuators_menu: PopupMenu
-var actuator_submenus: Dictionary = {}  # name -> PopupMenu, for sub-submenu ID lookup
+var actuator_submenus: Dictionary = {}  # name -> PopupMenu: every Trigger and Action category submenu, for ID lookup
 var _brick_menu_context_popup: PopupMenu = null
 var _brick_menu_context_class: String = ""
 var _brick_menu_context_domain: String = ""
@@ -112,9 +122,11 @@ var _connections_helper = ConnectionsHelper.new()
 var _bricks_helper = BricksHelper.new()
 var _selection_helper = SelectionHelper.new()
 var _version_helper = VersionHelper.new()
+var _packs_helper = PacksHelper.new()
 var _variables_helper = VariablesHelper.new()
 var _states_helper = StatesHelper.new()
 var _export_helper = ExportHelper.new()
+var _graph_cache = GraphCache.new()
 var _runtime_debug_helper = preload("res://addons/logic_bricks/ui/panel_runtime_debug_helper.gd").new()
 var _side_panel_builder = preload("res://addons/logic_bricks/ui/panel_side_panel_builder.gd").new()
 var _add_menu_helper = preload("res://addons/logic_bricks/ui/panel_add_menu_helper.gd").new()
@@ -161,9 +173,11 @@ func _init() -> void:
 	_bricks_helper.setup(self)
 	_selection_helper.setup(self)
 	_version_helper.setup(self)
+	_packs_helper.setup(self)
 	_variables_helper.setup(self)
 	_states_helper.setup(self)
 	_export_helper.setup(self)
+	_graph_cache.setup(self)
 	_runtime_debug_helper.setup(self)
 	_side_panel_builder.setup(self)
 	_add_menu_helper.setup(self)
@@ -179,6 +193,15 @@ func _init() -> void:
 	documentation_button.tooltip_text = "Open the bundled Logic Bricks documentation in your web browser"
 	documentation_button.pressed.connect(_on_documentation_pressed)
 	header_hbox.add_child(documentation_button)
+
+	var update_button := Button.new()
+	update_button.text = "Update…"
+	update_button.tooltip_text = "Install a Logic Bricks ZIP update and restart Godot"
+	update_button.pressed.connect(func():
+		if is_instance_valid(plugin):
+			plugin.show_update_dialog()
+	)
+	header_hbox.add_child(update_button)
 
 
 	var title_label = Label.new()
@@ -218,26 +241,6 @@ func _init() -> void:
 	_main_hsplit.split_offset = -360  # Keep variable controls, including delete, visible by default
 	add_child(_main_hsplit)
 
-	# GraphEdit for visual node connections (LEFT SIDE)
-	graph_edit = LogicGraphEdit.new()
-	graph_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	graph_edit.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	graph_edit.right_disconnects = true
-	graph_edit.show_zoom_label = true
-	graph_edit.minimap_enabled = true
-	graph_edit.minimap_size = Vector2(200, 150)
-
-	_create_script_required_overlay()
-
-	# Enable panning - allow dragging the canvas
-	graph_edit.panning_scheme = GraphEdit.SCROLL_ZOOMS  # Mouse wheel zooms, drag pans
-
-	graph_edit.connection_request.connect(_on_connection_request)
-	graph_edit.disconnection_request.connect(_on_disconnection_request)
-	graph_edit.delete_nodes_request.connect(_on_delete_nodes_request)
-	graph_edit.popup_request.connect(_on_popup_request)
-	graph_edit.gui_input.connect(_on_graph_edit_input)
-	graph_edit.visible = false  # Hidden until node selected
 	# Keep the native graph controls outside the pannable canvas. Bricks and
 	# reroutes use z_index 100 to sit above frames, which covered the old menu.
 	_graph_column = VBoxContainer.new()
@@ -245,16 +248,24 @@ func _init() -> void:
 	_graph_column.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_graph_column.add_theme_constant_override("separation", 0)
 	_main_hsplit.add_child(_graph_column)
-	var graph_toolbar := PanelContainer.new()
-	graph_toolbar.name = "GraphToolbar"
-	_graph_column.add_child(graph_toolbar)
-	var graph_menu := graph_edit.get_menu_hbox()
-	graph_menu.reparent(graph_toolbar, false)
-	graph_edit.show_menu = false
-	graph_toolbar.visible = graph_edit.visible
-	graph_edit.visibility_changed.connect(func(): graph_toolbar.visible = graph_edit.visible)
-	_states_helper.create_view_filter(graph_menu)
-	_graph_column.add_child(graph_edit)
+	_graph_toolbar = PanelContainer.new()
+	_graph_toolbar.name = "GraphToolbar"
+	_graph_column.add_child(_graph_toolbar)
+	var graph_toolbar_row := HBoxContainer.new()
+	_graph_toolbar.add_child(graph_toolbar_row)
+	_graph_menus = HBoxContainer.new()
+	graph_toolbar_row.add_child(_graph_menus)
+	_states_helper.create_view_filter(graph_toolbar_row)
+	_graph_toolbar.visible = false
+
+	# GraphEdit for visual node connections (LEFT SIDE). Hidden until a node is
+	# selected. More GraphEdits are made by _graph_cache, which keeps recently
+	# viewed nodes' graphs so re-selecting them is instant.
+	graph_edit = _graph_cache.create_graph()
+	graph_edit.get_meta("lb_menu").visible = true
+	graph_edit.set_process(true)
+
+	_create_script_required_overlay()
 
 	# Side Panel (RIGHT SIDE) - Tabbed: Variables, Globals, Frames
 	_create_side_panel()
@@ -288,7 +299,7 @@ func _init() -> void:
 	_toolbar.add_child(_connection_style_option)
 
 	var help_label = Label.new()
-	help_label.text = "  Right-click: Add nodes | Alt+Click wire: Add reroute | Drag nodes: Move | Middle-click drag: Pan | Scroll: Zoom"
+	help_label.text = "  v%s | Right-click: Add nodes | Alt+Click wire: Add reroute | Drag nodes: Move | Middle-click drag: Pan | Scroll: Zoom" % LogicBrickManager.addon_version()
 	help_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_toolbar.add_child(help_label)
 
@@ -299,6 +310,7 @@ func _init() -> void:
 
 	_apply_code_button = Button.new()
 	_apply_code_button.text = "Apply Code"
+	_apply_code_button.tooltip_text = "Ctrl+S applies code while Logic Bricks is open."
 	_apply_code_button.pressed.connect(_on_apply_code_pressed)
 	_toolbar.add_child(_apply_code_button)
 	_version_helper.create_notice(_toolbar)
@@ -580,36 +592,29 @@ func _clear_graph_display() -> void:
 func _load_graph_from_metadata() -> void:
 	# Clear existing graph before loading the selected node.
 	_clear_graph_display()
+	_graph_loaded_for = current_node
+	# Which brick packs were enabled when this graph was built; the graph cache
+	# rebuilds it when that changes (placeholders vs real pack bricks).
+	graph_edit.set_meta("lb_pack_signature", BrickRegistry._announced_pack_signature())
 
 	if not current_node or not current_node.has_meta("logic_bricks_graph"):
 		_apply_connection_style("bezier")
 		return
 
-	# Snapshot the node we are loading for — current_node may change during the
-	# await below if the user clicks another node while this coroutine is suspended.
-	var _loading_for_node = current_node
-	var graph_data = _loading_for_node.get_meta("logic_bricks_graph")
+	var graph_data = current_node.get_meta("logic_bricks_graph")
 	_apply_connection_style(str(graph_data.get("connection_style", "bezier")))
 
-	# Restore nodes
+	# Restore nodes. Each brick is named and added to graph_edit synchronously,
+	# so connections can be restored right away in the same call. (This used to
+	# await a frame first, which made wires pop in late and let a stale load
+	# from a fast click A -> B -> A wipe the graph that was actually showing.)
 	for node_data in graph_data.get("nodes", []):
 		_create_graph_node_from_data(node_data)
 
-	# Restore connections (must happen after all nodes are created)
-	await get_tree().process_frame
-
-	# If the user switched nodes while we were suspended, discard this load —
-	# the new set_selected_node call will handle the correct node's graph.
-	if current_node != _loading_for_node:
-		graph_edit.clear_connections()
-		for child in graph_edit.get_children():
-			if child is GraphNode:
-				child.queue_free()
-		return
-
 	for conn in graph_data.get("connections", []):
-		pass
-		graph_edit.connect_node(conn["from_node"], conn["from_port"], conn["to_node"], conn["to_port"])
+		var err := graph_edit.connect_node(conn["from_node"], conn["from_port"], conn["to_node"], conn["to_port"])
+		if err != OK or not graph_edit.has_node(NodePath(str(conn["to_node"]))) or not graph_edit.has_node(NodePath(str(conn["from_node"]))):
+			push_warning("Logic Bricks: could not restore connection %s:%s -> %s:%s on '%s'" % [conn["from_node"], conn["from_port"], conn["to_node"], conn["to_port"], current_node.name])
 
 	next_node_id = graph_data.get("next_id", 0)
 	_states_helper.apply_view_filter.call_deferred()
@@ -858,8 +863,47 @@ func _on_rebuild_from_script_pressed() -> void:
 		await _script_rebuild_helper.rebuild_from_script()
 
 
+func _input(event: InputEvent) -> void:
+	_on_save_shortcut_input(event, get_viewport())
+
+
+func _on_save_shortcut_input(event: InputEvent, viewport: Viewport) -> void:
+	if not event is InputEventKey or not event.pressed or event.echo:
+		return
+	if event.keycode != KEY_S or not event.is_command_or_control_pressed() or event.alt_pressed or event.shift_pressed:
+		return
+	# The button moves to the floating window, so its visibility covers both layouts.
+	if not is_instance_valid(_apply_code_button) or not _apply_code_button.is_visible_in_tree() or _apply_code_button.disabled:
+		return
+	if not is_instance_valid(current_node) or not current_node.get_script() or not manager or not editor_interface:
+		return
+	var scene_root: Node = editor_interface.get_edited_scene_root()
+	if not is_instance_valid(scene_root):
+		return
+	# For named scenes, finish Apply before saving the generated scene setup/exports.
+	# An unnamed scene keeps Godot's normal Save As dialog.
+	if not scene_root.scene_file_path.is_empty():
+		viewport.set_input_as_handled()
+	if _apply_code_in_progress:
+		return
+	_apply_code_and_save(scene_root)
+
+
+func _apply_code_and_save(scene_root: Node) -> void:
+	await _on_apply_code_pressed()
+	if not is_instance_valid(scene_root) or not editor_interface:
+		return
+	if editor_interface.get_edited_scene_root() == scene_root and not scene_root.scene_file_path.is_empty():
+		editor_interface.save_scene()
+
+
 func _on_apply_code_pressed() -> void:
+	if _apply_code_in_progress:
+		return
+	_apply_code_in_progress = true
+	_variables_helper.flush_pending_typing()
 	await _apply_helper._on_apply_code_pressed()
+	_apply_code_in_progress = false
 
 func _update_global_vars_script() -> void:
 	_variables_helper.update_global_vars_script()

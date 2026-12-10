@@ -86,6 +86,9 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 		lines.append("apply_force(int(%s), %s)" % [point_expr, force_expr])
 	else:
 		var max_expr := _expr(max_force, "0.0")
-		lines.append("apply_force(int(%s), (%s).limit_length(%s))" % [point_expr, force_expr, max_expr])
+		lines.append("var _sb_force = %s" % force_expr)
+		lines.append("if float(%s) > 0.0:  # 0 = unlimited" % max_expr)
+		lines.append("\t_sb_force = _sb_force.limit_length(float(%s))" % max_expr)
+		lines.append("apply_force(int(%s), _sb_force)" % point_expr)
 	return {"actuator_code": "\n".join(lines)}
 

@@ -18,7 +18,10 @@ func get_brick_info() -> Dictionary:
 		"category": "Game Feel",
 		"description": "Starts, stops, or restarts a 2D or 3D particle system.",
 		"menu_order": 70,
-		"domain": "common"
+		"domain": "common",
+		# Hidden from the add menu: Node Properties covers particles now.
+		# Kept registered so existing scenes that use it still load.
+		"hidden_menu": true,
 	}
 
 
@@ -75,13 +78,13 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 	var label := _unique_label(chain_name)
 	var target_var := "_lb_particles_%s" % label
 	var code_lines: Array[String] = []
+	var member_vars: Array[String] = []
 
 	code_lines.append("# Particles Actuator")
 	code_lines.append("var %s: Node = self" % target_var)
 	if not target_name.is_empty() and target_name.to_lower() != "self":
-		code_lines.append("%s = self.find_child(\"%s\", true, false)" % [target_var, _gd_string(target_name)])
-		code_lines.append("if %s == null and get_tree().current_scene != null:" % target_var)
-		code_lines.append("\t%s = get_tree().current_scene.find_child(\"%s\", true, false)" % [target_var, _gd_string(target_name)])
+		code_lines.append("%s = _lb_find_target(\"%s\")" % [target_var, _gd_string(target_name)])
+		_append_target_finder(member_vars)
 
 	code_lines.append("if %s is GPUParticles3D or %s is CPUParticles3D or %s is GPUParticles2D or %s is CPUParticles2D:" % [target_var, target_var, target_var, target_var])
 	match action:
@@ -98,7 +101,7 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 	code_lines.append("else:")
 	code_lines.append("\tpush_warning(\"Particles Actuator: target is not a particle system\")")
 
-	return {"actuator_code": "\n".join(code_lines)}
+	return {"actuator_code": "\n".join(code_lines), "member_vars": member_vars}
 
 
 func _gd_string(value: String) -> String:

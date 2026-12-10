@@ -6,8 +6,13 @@ extends "res://addons/logic_bricks/core/logic_brick.gd"
 ##   This Node   — saves position, rotation, and variables for the node this brick is on
 ##   Target Node — saves position, rotation, and variables for a specific named node
 ##   Group       — saves position, rotation, and variables for every node in a named group
+##   Global Variables — saves every global variable, every Remember flag, the current
+##                      scene and the last entry point (a whole "save game")
 ## No custom save()/load() methods required on any node.
 ## Pair with an InputMap Sensor or Collision Sensor to trigger
+
+const RUNTIME_CONST := "const LBWorld = preload(\"res://addons/logic_bricks/runtime/world_state.gd\")"
+const CHECKPOINTS_CONST := "const LBCheckpoints = preload(\"res://addons/logic_bricks/runtime/checkpoints.gd\")"
 
 
 func _init() -> void:
@@ -27,6 +32,7 @@ func _initialize_properties() -> void:
 		"save_position": true,
 		"save_rotation": true,
 		"save_variables": true,
+		"go_to_saved_scene": true, # Global Variables + Load: change to the scene that was saved
 	}
 
 
@@ -43,7 +49,7 @@ func get_property_definitions() -> Array:
 			"name": "scope",
 			"type": TYPE_STRING,
 			"hint": PROPERTY_HINT_ENUM,
-			"hint_string": "This Node,Target Node,Group",
+			"hint_string": "This Node,Target Node,Group,Global Variables,Best Times",
 			"default": "this_node"
 		},
 		{
@@ -75,17 +81,26 @@ func get_property_definitions() -> Array:
 		{
 			"name": "save_position",
 			"type": TYPE_BOOL,
-			"default": true
+			"default": true,
+			"visible_if": {"scope": ["this_node", "target_node", "group"]}
 		},
 		{
 			"name": "save_rotation",
 			"type": TYPE_BOOL,
-			"default": true
+			"default": true,
+			"visible_if": {"scope": ["this_node", "target_node", "group"]}
 		},
 		{
 			"name": "save_variables",
 			"type": TYPE_BOOL,
-			"default": true
+			"default": true,
+			"visible_if": {"scope": ["this_node", "target_node", "group"]}
+		},
+		{
+			"name": "go_to_saved_scene",
+			"type": TYPE_BOOL,
+			"default": true,
+			"visible_if": {"scope": "global_variables", "mode": "load"}
 		},
 	]
 
@@ -140,6 +155,11 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 
 	var code_lines: Array[String] = []
 
+	if scope == "global_variables":
+		return _generate_progress_code(mode, save_path, slot)
+	if scope == "best_times":
+		return _generate_best_times_code(mode, save_path, slot)
+
 	# Ensure the folder of the file actually used exists before any file
 	# operation. This used to always create user://saves, so a custom Save Path
 	# in another folder (e.g. user://profiles/a.json) failed to open.
@@ -190,7 +210,7 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 				match mode:
 					"save":
 						code_lines.append("# Save game state (target node: %s)" % _gd_string(str(target)))
-						code_lines.append("var _target_node = get_tree().root.find_child(\"%s\", true, false)" % _gd_string(str(target)))
+						code_lines.append("var _target_node = _lb_find_target(\"%s\")" % _gd_string(str(target)))
 						code_lines.append("if _target_node:")
 						code_lines.append("\tvar _save_data: Dictionary = {}")
 						_append_node_save_lines(code_lines, "_target_node", save_position, save_rotation, save_variables, "\t")
@@ -205,7 +225,7 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 
 					"load":
 						code_lines.append("# Load game state (target node: %s)" % _gd_string(str(target)))
-						code_lines.append("var _target_node = get_tree().root.find_child(\"%s\", true, false)" % _gd_string(str(target)))
+						code_lines.append("var _target_node = _lb_find_target(\"%s\")" % _gd_string(str(target)))
 						code_lines.append("if _target_node:")
 						code_lines.append("\tif FileAccess.file_exists(\"%s\"):" % _gd_string(str(resolved_path)))
 						code_lines.append("\t\tvar _file = FileAccess.open(\"%s\", FileAccess.READ)" % _gd_string(str(resolved_path)))
@@ -247,7 +267,7 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 						code_lines.append("\t\t\tif _pname.begins_with(\"_\") or _pname.begins_with(\"@\"):")
 						code_lines.append("\t\t\t\tcontinue")
 						code_lines.append("\t\t\tvar _val = _gnode.get(_pname)")
-						code_lines.append("\t\t\tif _val is int or _val is float or _val is bool or _val is String:")
+						code_lines.append("\t\t\tif _val is int or _val is float or _val is bool or _val is String or _val is Array or _val is Dictionary:")
 						code_lines.append("\t\t\t\t_vars[_pname] = _val")
 						code_lines.append("\t\t_ndata[\"variables\"] = _vars")
 					code_lines.append("\t_save_data[str(_gnode.get_path())] = _ndata")
@@ -299,6 +319,43 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 	}
 
 
+## Global Variables scope: the whole game's progress, handled by runtime/world_state.gd.
+func _generate_progress_code(mode: String, save_path: String, slot: String) -> Dictionary:
+	var path := "user://saves/%s_progress.json" % slot
+	if not save_path.is_empty():
+		if save_path.begins_with("user://"):
+			path = save_path
+		else:
+			push_error("Save/Load Actuator: 'Save Path' must start with 'user://' (got '%s'). Falling back to the slot-based path." % save_path)
+	var code_lines: Array[String] = []
+	if mode == "load":
+		var go_to_scene := bool(properties.get("go_to_saved_scene", true))
+		code_lines.append("# Load global variables, remembered objects and flags%s" % (", then go to the saved scene" if go_to_scene else ""))
+		code_lines.append("LBWorld.load_progress(get_tree(), \"%s\", %s)" % [_gd_string(path), str(go_to_scene).to_lower()])
+	else:
+		code_lines.append("# Save global variables, remembered objects and flags, and the current scene")
+		code_lines.append("LBWorld.save_progress(get_tree(), \"%s\")" % _gd_string(path))
+	return {"actuator_code": "\n".join(code_lines), "member_vars": [RUNTIME_CONST] as Array[String]}
+
+
+## Best Times scope: every checkpoint course's best lap and total time (runtime/checkpoints.gd).
+func _generate_best_times_code(mode: String, save_path: String, slot: String) -> Dictionary:
+	var path := "user://saves/%s_best_times.json" % slot
+	if not save_path.is_empty():
+		if save_path.begins_with("user://"):
+			path = save_path
+		else:
+			push_error("Save/Load Actuator: 'Save Path' must start with 'user://' (got '%s'). Falling back to the slot-based path." % save_path)
+	var code_lines: Array[String] = []
+	if mode == "load":
+		code_lines.append("# Load the best lap and total times (faster times already set are kept)")
+		code_lines.append("LBCheckpoints.load_best_times(\"%s\")" % _gd_string(path))
+	else:
+		code_lines.append("# Save the best lap and total time of every checkpoint course")
+		code_lines.append("LBCheckpoints.save_best_times(\"%s\")" % _gd_string(path))
+	return {"actuator_code": "\n".join(code_lines), "member_vars": [CHECKPOINTS_CONST] as Array[String]}
+
+
 ## Appends save lines for a single node reference (inline helper)
 func _append_node_save_lines(lines: Array, node_ref: String, pos: bool, rot: bool, vars: bool, indent: String) -> void:
 	if pos:
@@ -313,7 +370,7 @@ func _append_node_save_lines(lines: Array, node_ref: String, pos: bool, rot: boo
 		lines.append("%s\t\tif _name.begins_with(\"_\") or _name.begins_with(\"@\"):" % indent)
 		lines.append("%s\t\t\tcontinue" % indent)
 		lines.append("%s\t\tvar _val = %s.get(_name)" % [indent, node_ref])
-		lines.append("%s\t\tif _val is int or _val is float or _val is bool or _val is String:" % indent)
+		lines.append("%s\t\tif _val is int or _val is float or _val is bool or _val is String or _val is Array or _val is Dictionary:" % indent)
 		lines.append("%s\t\t\t_vars[_name] = _val" % indent)
 		lines.append("%s\t_save_data[\"variables\"] = _vars" % indent)
 
@@ -335,14 +392,15 @@ func _append_node_load_lines(lines: Array, node_ref: String, pos: bool, rot: boo
 
 func get_tooltip_definitions() -> Dictionary:
 	return {
-		"_description": "Saves or loads game state to/from a JSON file.\nThree scopes — no custom save()/load() methods needed on any node.\n• This Node: saves the node this brick is on\n• Target Node: saves a specific node found by name\n• Group: saves every node in a named group",
+		"_description": "Saves or loads game state to/from a JSON file.\nFour scopes — no custom save()/load() methods needed on any node.\n• This Node: saves the node this brick is on\n• Target Node: saves a specific node found by name\n• Group: saves every node in a named group\n• Global Variables: saves the whole game's progress (global variables, remembered objects and flags, current scene)",
 		"mode": "Save: write data to file. Load: read data from file.",
-		"scope": "This Node: save/load the node this brick is on.\nTarget Node: save/load a specific node by name.\nGroup: save/load every node in a named group automatically.",
+		"scope": "This Node: save/load the node this brick is on.\nTarget Node: save/load a specific node by name.\nGroup: save/load every node in a named group automatically.\nGlobal Variables: save/load every variable in the Globals tab, everything marked with the Remember action, the current scene and where the player entered it. Use this for Save Game / Continue. Saved to user://saves/<slot>_progress.json.\nBest Times: the best lap and total time of every checkpoint course (Checkpoint trigger). Load it when the game starts and Save it on Checkpoint > New Record. Saved to user://saves/<slot>_best_times.json.",
 		"target_node_name": "Target Node scope: the name of the node to save/load.",
 		"target_group": "Group scope: every node in this group is saved/loaded (defaults to 'save' if left empty).",
 		"slot": "Named save slot. Used as the filename when Save Path is empty (e.g. \'slot1\' → user://saves/slot1.json).",
 		"save_path": "Custom file path, e.g. \'user://saves/my_save.json\'. Leave empty to use the Slot name instead.",
 		"save_position": "Include the node\'s global position in the save data.",
 		"save_rotation": "Include the node\'s global rotation in the save data.",
-		"save_variables": "Include non-private script variables in the save data.",
+		"save_variables": "Include non-private script variables in the save data (numbers, true/false, text, and Arrays such as an inventory).",
+		"go_to_saved_scene": "After loading, change to the scene that was saved. The player arrives at the entry point it last came in through (needs Teleport > Scene Entry Point).\nTurn off to only load the values (for example to show them on a title screen).",
 	}

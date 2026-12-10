@@ -7,6 +7,9 @@ extends "res://addons/logic_bricks/core/logic_brick.gd"
 ## Use for attacks, damage, blocks, heavy landings, and object breaks.
 
 
+const RUNTIME_CONST := "const LBHitStop = preload(\"res://addons/logic_bricks/runtime/hit_stop.gd\")"
+
+
 func _init() -> void:
 	super._init()
 	brick_type = BrickType.ACTUATOR
@@ -94,48 +97,16 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 	if label.is_empty():
 		label = chain_name
 
-	var active_var = "_hit_stop_active_%s" % label
-	var token_var = "_hit_stop_token_%s" % label
-	var previous_scale_var = "_hit_stop_previous_scale_%s" % label
-	var method_name = "_run_hit_stop_%s" % label
-
+	# Engine.time_scale is global, so all Hit Stops share one coordinator
+	# (runtime/hit_stop.gd). It restores the original time scale only after the
+	# last overlapping stop ends, even if this node is freed or changes state.
 	var code_lines: Array[String] = []
 	code_lines.append("# Hit Stop Actuator")
-	if restart_if_active:
-		code_lines.append("%s += 1" % token_var)
-		code_lines.append("%s(%s, %s, %s)" % [method_name, duration, time_scale, token_var])
-	else:
-		code_lines.append("if not %s:" % active_var)
-		code_lines.append("\t%s += 1" % token_var)
-		code_lines.append("\t%s(%s, %s, %s)" % [method_name, duration, time_scale, token_var])
-
-	var methods: Array[String] = []
-	methods.append(('''
-func {method_name}(duration_seconds: float, stopped_time_scale: float, token: int) -> void:
-	if not {active_var}:
-		{previous_scale_var} = Engine.time_scale
-	{active_var} = true
-	Engine.time_scale = clampf(stopped_time_scale, 0.0, 1.0)
-	await get_tree().create_timer(maxf(duration_seconds, 0.001), true, false, true).timeout
-	if token != {token_var}:
-		return
-	Engine.time_scale = {previous_scale_var}
-	{active_var} = false
-''').format({
-		"method_name": method_name,
-		"active_var": active_var,
-		"previous_scale_var": previous_scale_var,
-		"token_var": token_var,
-	}).strip_edges())
+	code_lines.append("LBHitStop.start(self, \"%s\", %s, %s, %s)" % [label, duration, time_scale, "true" if restart_if_active else "false"])
 
 	return {
 		"actuator_code": "\n".join(code_lines),
-		"member_vars": [
-			"var %s: bool = false" % active_var,
-			"var %s: int = 0" % token_var,
-			"var %s: float = 1.0" % previous_scale_var,
-		],
-		"methods": methods,
+		"member_vars": [RUNTIME_CONST] as Array[String],
 	}
 
 

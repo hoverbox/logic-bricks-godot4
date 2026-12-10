@@ -129,15 +129,19 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 		lines.append("if %s <= 0.0:" % timer_var)
 		lines.append("\t%s = %s.rotated(deg_to_rad(randf_range(-absf(float(%s)), absf(float(%s))))).normalized()" % [dir_var, dir_var, wander_amount, wander_amount])
 		lines.append("\t%s = maxf(float(%s), 0.01)" % [timer_var, wander_frequency])
+		lines.append("var _wander_body = (self as Node) as CharacterBody2D")
+		lines.append("if _wander_body:")
+		lines.append("\tvar _wander_hit = KinematicCollision2D.new()")
+		lines.append("\tvar _wander_motion = %s * float(%s) * _delta" % [dir_var, sp])
+		lines.append("\tif _wander_body.test_move(global_transform, _wander_motion, _wander_hit) and _wander_motion.dot(_wander_hit.get_normal()) < -0.000001:")
+		lines.append("\t\t%s = -%s" % [dir_var, dir_var])
+		lines.append("\t\t%s = maxf(float(%s), 0.01)" % [timer_var, wander_frequency])
 		lines.append("var _steer2_dir = %s" % dir_var)
 		lines.append("var _steer2_velocity = _steer2_dir * (%s)" % sp)
-		lines.append("if self is CharacterBody2D:")
-		lines.append("\tvelocity = _steer2_velocity")
-		lines.append("\tmove_and_slide()")
-		lines.append("else:")
-		lines.append("\tglobal_position += _steer2_velocity * _delta")
+		lines.append_array(_apply_velocity_lines("", "_steer2_velocity"))
 		if face:
 			lines.append("rotation = _steer2_dir.angle()")
+		members.append_array(CHARACTER_REQUEST_VARS)
 		return {"actuator_code":"\n".join(lines), "member_vars":members}
 
 	if mode == "coordinates":
@@ -145,7 +149,7 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 	elif mode == "group":
 		lines = ["var _steer2_node: Node2D = null","var _steer2_best := INF","for _n in get_tree().get_nodes_in_group(\"%s\"):" % name,"\tif _n is Node2D and _n != self:","\t\tvar _d = global_position.distance_squared_to(_n.global_position)","\t\tif _d < _steer2_best:","\t\t\t_steer2_best = _d","\t\t\t_steer2_node = _n","var _steer2_has_target = _steer2_node != null","var _steer2_pos = _steer2_node.global_position if _steer2_node else global_position"]
 	else:
-		lines = ["var _steer2_node = get_tree().current_scene.find_child(\"%s\", true, false) if get_tree().current_scene else null" % name,"var _steer2_has_target = _steer2_node is Node2D","var _steer2_pos = _steer2_node.global_position if _steer2_has_target else global_position"]
+		lines = ["var _steer2_node = _lb_find_target(\"%s\")" % name,"var _steer2_has_target = _steer2_node is Node2D","var _steer2_pos = _steer2_node.global_position if _steer2_has_target else global_position"]
 
 	lines.append("if _steer2_has_target:")
 	lines.append("\tvar _steer2_to = _steer2_pos - global_position")
@@ -165,7 +169,8 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 		"orbit":
 			lines.append("\tif _steer2_dist > 0.001:")
 			lines.append("\t\tvar _steer2_radial = _steer2_to.normalized()")
-			var tangent = "Vector2(-_steer2_radial.y, _steer2_radial.x)" if orbit_dir == "clockwise" else "Vector2(_steer2_radial.y, -_steer2_radial.x)"
+			# Screen space (y down): rotating the radial (self -> target) by -90 degrees moves clockwise.
+			var tangent = "Vector2(_steer2_radial.y, -_steer2_radial.x)" if orbit_dir == "clockwise" else "Vector2(-_steer2_radial.y, _steer2_radial.x)"
 			lines.append("\t\tvar _steer2_tangent = %s" % tangent)
 			lines.append("\t\tvar _steer2_error = (_steer2_dist - (%s)) / maxf((%s), 0.001)" % [orbit,orbit])
 			lines.append("\t\t_steer2_dir = (_steer2_tangent + _steer2_radial * clampf(_steer2_error, -1.0, 1.0)).normalized()")
@@ -176,14 +181,40 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 		lines.append("\tvar _agent = get_node_or_null(\"NavigationAgent2D\")")
 		lines.append("\tif _agent is NavigationAgent2D:")
 		lines.append("\t\t_agent.target_position = _steer2_pos")
-		lines.append("\t\t_steer2_dir = (_agent.get_next_path_position() - global_position).normalized()")
+		# Keep the zero direction once arrived / when the path is finished.
+		lines.append("\t\tif _steer2_dir != Vector2.ZERO and not _agent.is_navigation_finished():")
+		lines.append("\t\t\t_steer2_dir = (_agent.get_next_path_position() - global_position).normalized()")
+		lines.append("\t\telse:")
+		lines.append("\t\t\t_steer2_dir = Vector2.ZERO")
 	lines.append("\tvar _steer2_velocity = _steer2_dir * (%s) * _steer2_speed_factor" % sp)
-	lines.append("\tif self is CharacterBody2D:")
-	lines.append("\t\tvelocity = _steer2_velocity")
-	lines.append("\t\tmove_and_slide()")
-	lines.append("\telse:")
-	lines.append("\t\tglobal_position += _steer2_velocity * _delta")
+	lines.append_array(_apply_velocity_lines("\t", "_steer2_velocity"))
 	if face:
 		lines.append("\tif _steer2_dir.length_squared() > 0.000001: rotation = _steer2_dir.angle()")
-	return {"actuator_code":"\n".join(lines)}
+	# Target gone: stop instead of keeping the last velocity.
+	lines.append("else:")
+	lines.append_array(_apply_velocity_lines("\t", "Vector2.ZERO"))
+	return {"actuator_code":"\n".join(lines), "member_vars": CHARACTER_REQUEST_VARS.duplicate()}
+
+
+## Character 2D Physics already calls move_and_slide() once per frame, so with
+## it present the steering velocity is sent as a motion request; calling
+## move_and_slide() here too would move the body twice per tick.
+const CHARACTER_REQUEST_VARS: Array[String] = [
+	"var _logic_brick_character_2d_motion_active: bool = false",
+	"var _logic_brick_character_2d_target_velocity: Vector2 = Vector2.ZERO",
+]
+
+
+func _apply_velocity_lines(indent: String, velocity_expr: String) -> Array[String]:
+	var out: Array[String] = []
+	out.append("%sif self is CharacterBody2D:" % indent)
+	out.append("%s\tif has_meta(\"_lb_character_2d_physics\"):" % indent)
+	out.append("%s\t\t_logic_brick_character_2d_motion_active = true" % indent)
+	out.append("%s\t\t_logic_brick_character_2d_target_velocity = %s" % [indent, velocity_expr])
+	out.append("%s\telse:" % indent)
+	out.append("%s\t\tvelocity = %s" % [indent, velocity_expr])
+	out.append("%s\t\tmove_and_slide()" % indent)
+	out.append("%selse:" % indent)
+	out.append("%s\tglobal_position += %s * _delta" % [indent, velocity_expr])
+	return out
 

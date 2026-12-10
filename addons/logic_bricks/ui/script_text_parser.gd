@@ -7,7 +7,7 @@ extends RefCounted
 ## that have no graph snapshot (made before 3.7.0, or with the snapshot
 ## setting turned off). Scripts with a snapshot are restored exactly instead.
 
-const FIND_CHILD_RX := "(?:find_child\\(|_lb_find_child_cached\\([^,()]*(?:\\(\\)[^,()]*)*,\\s*)"
+const FIND_CHILD_RX := "(?:_lb_find_target\\(|find_child\\(|_lb_find_child_cached\\([^,()]*(?:\\(\\)[^,()]*)*,\\s*)"
 
 const ACTUATOR_SIGNATURES: Array = [
 	# ── Animation ──────────────────────────────────────────────────────────
@@ -85,9 +85,8 @@ const ACTUATOR_SIGNATURES: Array = [
 	["# UI Focus",                         "UIFocusActuator"],
 	["# Update text display",              "TextActuator"],
 	["# Progress Bar Actuator",            "ProgressBarActuator"],
-	# ── Light / Environment / Shader ────────────────────────────────────────
 	["# Light Actuator",                   "LightActuator"],
-	["# Environment Actuator",             "EnvironmentActuator"],
+	# ── Shader ────────────────────────────────────────
 	["# Shader Parameter Actuator",        "ShaderParamActuator"],
 	["# Modulate Actuator",                "ModulateActuator"],
 	# ── Game / Input ────────────────────────────────────────────────────────
@@ -118,7 +117,6 @@ const ACTUATOR_SIGNATURES: Array = [
 	["Camera3D",                            "CameraActuator"],
 	["fov",                                 "CameraZoomActuator"],
 	["disabled =",                          "CollisionActuator"],
-	["WorldEnvironment",                    "EnvironmentActuator"],
 	["get_tree().quit",                     "GameActuator"],
 	["global_position =",                   "LocationActuator"],
 	["visible =",                           "VisibilityActuator"],
@@ -263,7 +261,7 @@ func _parse_sensor_segment(full_block: String, chain_name: String, segment: Stri
 		return {"class": "DelaySensor", "properties": _parse_delay_sensor_props(segment)}
 	if "Input.is_action_" in segment or "Input.get_axis(" in segment:
 		return {"class": "InputMapSensor", "properties": _parse_input_map_sensor_props(segment)}
-	if "_msg_received_" in segment or "_msg_pending_" in segment or "# Message sensor" in segment:
+	if "_msg_received_" in segment or "_msg_pending_" in segment or "_msg_queue_" in segment or "# Message sensor" in segment:
 		return {"class": "MessageSensor", "properties": _parse_message_sensor_props(segment)}
 	if "Input.is_mouse_button_pressed(" in segment or "# Mouse movement detection" in segment or "# Hover over" in segment or "get_mouse_position()" in segment:
 		return {"class": "MouseSensor", "properties": _parse_mouse_sensor_props(segment)}
@@ -278,11 +276,13 @@ func _parse_sensor_segment(full_block: String, chain_name: String, segment: Stri
 	if "# Get variable '" in segment or "_lb_get_var_" in segment or "Compare Variable" in segment:
 		return {"class": "VariableSensor", "properties": _parse_variable_sensor_props(segment)}
 
+	# Always sensor: "var sensor_0_active = false" is the reset line; the last
+	# assignment ("sensor_0_active = true") is the brick's real value.
 	var simple_rx := RegEx.new()
-	simple_rx.compile(r'var\s+\w+_active\s*=\s*(true|false)')
-	var sm := simple_rx.search(segment)
-	if sm:
-		return {"class": "AlwaysSensor", "properties": {"enabled": sm.get_string(1) == "true"}}
+	simple_rx.compile(r'(?m)^\s*(?:var\s+)?\w+_active\s*=\s*(true|false)\s*$')
+	var simple_matches := simple_rx.search_all(segment)
+	if not simple_matches.is_empty():
+		return {"class": "AlwaysSensor", "properties": {"enabled": simple_matches[-1].get_string(1) == "true"}}
 
 	push_warning("Logic Bricks (ScriptRebuild): Unrecognized sensor block in chain '%s'; using disabled AlwaysSensor placeholder instead of pretending it was recovered. Block:\n%s" % [chain_name, segment])
 	return {"class": "AlwaysSensor", "properties": {"enabled": false}}
@@ -320,7 +320,7 @@ func _parse_animation_tree_actuator_props(act_block: String) -> Dictionary:
 	var props: Dictionary = {}
 	# Recover animation tree node name
 	var tree_rx := RegEx.new()
-	tree_rx.compile(FIND_CHILD_RX + r'"([^"]+)"(?:,\s*true,\s*false)?\)\s+as\s+AnimationTree')
+	tree_rx.compile(FIND_CHILD_RX + r'"([^"]+)"(?:,\s*true,\s*false|,\s*"AnimationTree")?\)\s+as\s+AnimationTree')
 	var tree_m := tree_rx.search(act_block)
 	if tree_m:
 		props["animation_tree_name"] = tree_m.get_string(1)
@@ -390,7 +390,8 @@ func _parse_message_sensor_props(segment: String) -> Dictionary:
 	var props: Dictionary = {}
 	props["consume_message"] = "= false  # Consume" in segment or "= false" in segment
 	props["response_delay"] = "0.0"
-	var rx := RegEx.new(); rx.compile(r'if\s+\w+\s*>=\s*([0-9.]+):')
+	# Older scripts: "if _msg_timer_x >= 0.5:"; queued delay: "... _msg_queue_x[0][0] >= 0.5:"
+	var rx := RegEx.new(); rx.compile(r'(?:if\s+\w+|\[0\]\[0\])\s*>=\s*([0-9.]+):')
 	var m := rx.search(segment); if m: props["response_delay"] = m.get_string(1)
 	return props
 
@@ -462,22 +463,26 @@ func _parse_variable_sensor_props(segment: String) -> Dictionary:
 	var props: Dictionary = {}
 	var name_rx := RegEx.new(); name_rx.compile(r"# Get variable '([^']+)'")
 	var nm := name_rx.search(segment); if nm: props["variable_name"] = nm.get_string(1)
-	if " and " in segment and ">=" in segment and "<=" in segment:
-		props["evaluation_type"] = "between"
-	elif " != " in segment: props["evaluation_type"] = "not_equal"
-	elif " >= " in segment: props["evaluation_type"] = "greater_equal"
-	elif " <= " in segment: props["evaluation_type"] = "less_equal"
-	elif " > " in segment: props["evaluation_type"] = "greater"
-	elif " < " in segment: props["evaluation_type"] = "less"
-	elif " == " in segment: props["evaluation_type"] = "equal"
-	elif "_changed" in segment: props["evaluation_type"] = "changed"
+	# Generated comparisons look like "(_vs_x != null and _vs_x <= 0)"; the
+	# "!= null" part is a guard, not the comparison.
+	var cmp_rx := RegEx.new()
+	cmp_rx.compile(r'!= null and (\w+) (==|!=|>=|<=|>|<) [^\n]*?(?: and \1 (<=) )?')
+	var cm := cmp_rx.search(segment)
+	if "var _changed = (" in segment:
+		props["evaluation_type"] = "changed"
+	elif cm:
+		if cm.get_string(2) == ">=" and not cm.get_string(3).is_empty():
+			props["evaluation_type"] = "interval"
+		else:
+			props["evaluation_type"] = {"==": "equal", "!=": "not_equal", ">": "greater_than", "<": "less_than", ">=": "greater_or_equal", "<=": "less_or_equal"}[cm.get_string(2)]
 	return props
 
 
 func _parse_input_map_sensor_props(segment: String) -> Dictionary:
 	var props: Dictionary = {}
 	var btn_rx := RegEx.new()
-	btn_rx.compile(r'var\s+\w+_active\s*=\s*(not\s+)?Input\.is_action_(pressed|just_pressed|just_released)\("([^"]+)"\)')
+	# Current scripts guard with InputMap.has_action("...") and ...; older ones don't.
+	btn_rx.compile(r'var\s+\w+_active\s*=\s*(?:InputMap\.has_action\("[^"]*"\)\s+and\s+)?(not\s+)?Input\.is_action_(pressed|just_pressed|just_released)\("([^"]+)"\)')
 	var bm := btn_rx.search(segment)
 	if bm:
 		props["input_mode"] = bm.get_string(2)
@@ -492,7 +497,9 @@ func _parse_input_map_sensor_props(segment: String) -> Dictionary:
 		props["input_mode"] = "axis"
 		props["negative_action"] = am.get_string(1)
 		props["positive_action"] = am.get_string(2)
-		props["invert"] = "sensor_active = not sensor_active" in segment
+		var axis_invert_rx := RegEx.new()
+		axis_invert_rx.compile(r'(\w+_active)\s*=\s*(?:\w+\s+and\s+)?not\s+\1\b')
+		props["invert"] = axis_invert_rx.search(segment) != null
 		var store_rx := RegEx.new()
 		store_rx.compile(r'\n(\w+)\s*=\s*_axis_val')
 		var sm := store_rx.search(segment)
@@ -531,8 +538,9 @@ func _parse_collision_sensor_props(full_block: String, chain_name: String, segme
 	if an:
 		props["area_node_name"] = an.get_string(1)
 
-	props["detect_bodies"] = ("body_" in full_block and ("_on_collision_%s_" % chain_name) in full_block)
-	props["detect_areas"] = ("area_" in full_block and ("_on_collision_%s_" % chain_name) in full_block)
+	# The generator connects "_on_collision_<chain>_<mode>_body" / "..._area".
+	props["detect_bodies"] = RegEx.create_from_string("_on_collision_%s_\\w+_body\\b" % chain_name).search(full_block) != null
+	props["detect_areas"] = RegEx.create_from_string("_on_collision_%s_\\w+_area\\b" % chain_name).search(full_block) != null
 	if not props["detect_bodies"] and not props["detect_areas"]:
 		props["detect_areas"] = true
 
@@ -550,7 +558,13 @@ func _parse_collision_sensor_props(full_block: String, chain_name: String, segme
 			props["filter_type"] = "name"
 			props["filter_value"] = nm.get_string(1)
 
-	props["invert"] = "return true" in segment and "return false" in segment and "if not _collision_" in segment
+	# Inverted sensors return true when nothing was touched:
+	#     if not _collision_entered_x:
+	#         return true
+	var invert_rx := RegEx.new()
+	invert_rx.compile(r'if not _collision_\w+:\s*\n\s*return (true|false)')
+	var invert_match := invert_rx.search(segment)
+	props["invert"] = invert_match != null and invert_match.get_string(1) == "true"
 	return props
 
 
@@ -1013,12 +1027,29 @@ func _parse_text_actuator_props(act_block: String) -> Dictionary:
 			props["static_text"] = sm.get_string(1)
 		return props
 
+	# Static mode sets .text to a quoted string and has no _value / _display_text.
+	if not "var _value = " in act_block and not "_display_text" in act_block:
+		var literal_rx := RegEx.new()
+		literal_rx.compile(r'\.text\s*=\s*"((?:[^"\\]|\\.)*)"')
+		var literal_match := literal_rx.search(act_block)
+		if literal_match:
+			props["mode"] = "static"
+			props["static_text"] = literal_match.get_string(1).c_unescape()
+			return props
+
 	props["mode"] = "variable"
 	var value_rx := RegEx.new()
 	value_rx.compile(r'var _value = str\(([^)]+)\)')
 	var vm := value_rx.search(act_block)
 	if vm:
 		props["variable_name"] = vm.get_string(1).strip_edges()
+	# Format (Text action): Time, Ordinal, Whole Number
+	var format_rx := RegEx.new()
+	format_rx.compile(r'var _value = (LBFormat\.time|LBFormat\.ordinal|str\(int\(round\(float)\(([A-Za-z_][A-Za-z0-9_.]*)\)')
+	var fm := format_rx.search(act_block)
+	if fm:
+		props["variable_name"] = fm.get_string(2)
+		props["format"] = {"LBFormat.time": "time", "LBFormat.ordinal": "ordinal"}.get(fm.get_string(1), "whole_number")
 
 	var both_rx := RegEx.new()
 	both_rx.compile(r'var _display_text = "([^"]*)" \+ _value \+ "([^"]*)"')

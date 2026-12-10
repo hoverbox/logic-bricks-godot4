@@ -3,6 +3,14 @@ extends RefCounted
 
 ## Base class for all Logic Bricks (Sensors, Controllers, Actuators)
 
+## Frames _lb_find_target() waits before searching again for a node it did
+## not find (so a missing target does not walk the scene tree every frame).
+const TARGET_LOOKUP_RETRY_FRAMES := 10
+## Frames before _lb_find_target() checks again whether a target it found
+## outside the node's own children (another part of the level) has a nearer
+## match now, for example a child respawned with the same name.
+const TARGET_LOOKUP_REFRESH_FRAMES := 30
+
 enum BrickType {
 	SENSOR,
 	CONTROLLER,
@@ -102,13 +110,38 @@ func serialize() -> Dictionary:
 			else:
 				class_name_str += part.capitalize()
 
-	return {
+	var data := {
 		"type": class_name_str,
 		"instance_name": instance_name,
 		"debug_enabled": debug_enabled,
 		"debug_message": debug_message,
 		"properties": properties.duplicate()
 	}
+
+	# Pack bricks save as "<pack_id>:<Class>" and carry a small "pack" block so
+	# a placeholder can be shown (with a download link) when the pack is missing.
+	var pack := _own_pack()
+	if not pack.is_empty():
+		var registry = load("res://addons/logic_bricks/core/brick_registry.gd")
+		var full_id: String = registry.get_class_for_script(get_script().resource_path)
+		if full_id.is_empty():
+			full_id = registry.pack_class_id(str(pack.get("id", "")), class_name_str.get_slice(":", class_name_str.get_slice_count(":") - 1))
+		data["type"] = full_id
+		data["pack"] = {
+			"id": str(pack.get("id", "")),
+			"name": str(pack.get("name", "")),
+			"url": str(pack.get("download_url", "")),
+		}
+	return data
+
+
+## The brick pack this brick comes from, or {} for a core brick.
+func _own_pack() -> Dictionary:
+	var script = get_script()
+	if script == null or script.resource_path.begins_with("res://addons/logic_bricks/"):
+		return {}
+	var registry = load("res://addons/logic_bricks/core/brick_registry.gd")
+	return registry.get_pack_for_script(script.resource_path)
 
 
 ## Deserialize from a dictionary
@@ -631,33 +664,72 @@ func get_tooltip_definitions() -> Dictionary:
 
 ## Shared code-generation helpers used by many bricks. Keeping these in the base
 ## class avoids dozens of brick-local copies drifting out of sync.
+##
+## Every brick that names another node finds it with _lb_find_target() (emitted
+## by _append_target_finder()). Do not write find_child()/get_node() lookups in
+## a brick: one rule for every brick is what stops "this brick moved the other
+## copy's child" bugs coming back.
 func _append_find_node_helpers(member_vars: Array[String]) -> void:
-	_append_standard_find_node_helpers(member_vars)
+	_append_target_finder(member_vars)
 
 
-# Non-virtual implementation used by shared helpers that must not dispatch back
-# into a brick override of _append_find_node_helpers().
+# Non-virtual alias kept for bricks that call it directly.
 func _append_standard_find_node_helpers(member_vars: Array[String]) -> void:
-	member_vars.append("")
-	member_vars.append("func _lb_find_node_by_name_recursive(node: Node, target_name: String) -> Node:")
-	member_vars.append("\tif node == null or target_name.is_empty():")
-	member_vars.append("\t\treturn null")
-	member_vars.append("\tif node.name == target_name:")
-	member_vars.append("\t\treturn node")
-	member_vars.append("\tfor child in node.get_children():")
-	member_vars.append("\t\tvar found = _lb_find_node_by_name_recursive(child, target_name)")
-	member_vars.append("\t\tif found:")
-	member_vars.append("\t\t\treturn found")
-	member_vars.append("\treturn null")
-	member_vars.append("")
-	member_vars.append("func _lb_find_node_in_current_scene(target_name: String) -> Node:")
-	member_vars.append("\tvar scene_root = get_tree().current_scene")
-	member_vars.append("\tif scene_root:")
-	member_vars.append("\t\tvar found = _lb_find_node_by_name_recursive(scene_root, target_name)")
-	member_vars.append("\t\tif found:")
-	member_vars.append("\t\t\treturn found")
-	member_vars.append("\treturn _lb_find_node_by_name_recursive(get_tree().root, target_name)")
+	_append_target_finder(member_vars)
 
+
+# Older name for the same helper; every lookup is local-first now.
+func _append_local_first_find_helper(member_vars: Array[String]) -> void:
+	_append_target_finder(member_vars)
+
+
+## Emits _lb_find_target(target, type_name = ""), the single node lookup used by
+## all generated code. The rule itself lives in runtime/targets.gd (Self, a
+## path, or a name searched in the node's own children first, then its scene
+## instance, then the level). This wrapper caches the result; a miss is retried
+## every few frames so nodes spawned later are still found.
+func _append_target_finder(member_vars: Array[String]) -> void:
+	member_vars.append("")
+	member_vars.append("const LBTargets = preload(\"res://addons/logic_bricks/runtime/targets.gd\")")
+	member_vars.append("var _lb_target_cache: Dictionary = {}")
+	member_vars.append("")
+	member_vars.append("func _lb_find_target(target: String, type_name: String = \"\") -> Node:")
+	member_vars.append("\t# One lookup rule for every brick (runtime/targets.gd): Self, a path, or a")
+	member_vars.append("\t# name searched in this node's own children first, then its scene, then the level.")
+	member_vars.append("\tvar key := target + \"|\" + type_name")
+	member_vars.append("\tvar entry = _lb_target_cache.get(key)")
+	member_vars.append("\tvar now := Engine.get_process_frames()")
+	member_vars.append("\tif entry != null:")
+	member_vars.append("\t\tvar cached := instance_from_id(entry[0]) as Node if entry[0] != 0 else null")
+	member_vars.append("\t\tif entry[0] == 0:")
+	member_vars.append("\t\t\tif now < entry[1]:")
+	member_vars.append("\t\t\t\treturn null  # not found a moment ago; look again later")
+	member_vars.append("\t\telif cached and cached.is_inside_tree() and (cached == self or String(cached.name).match(target.strip_edges().get_file().trim_prefix(\"%\"))):")
+	member_vars.append("\t\t\tif now < entry[1] or LBTargets.is_own(self, cached):")
+	member_vars.append("\t\t\t\treturn cached")
+	member_vars.append("\tvar found := LBTargets.search(self, target, type_name)")
+	member_vars.append("\tvar wait := %d if found == null else %d" % [TARGET_LOOKUP_RETRY_FRAMES, TARGET_LOOKUP_REFRESH_FRAMES])
+	member_vars.append("\t_lb_target_cache[key] = [found.get_instance_id() if found else 0, now + wait]")
+	member_vars.append("\treturn found")
+
+
+## For pack bricks: makes a pack runtime helper script available to generated
+## code WITHOUT preload(). A preload of a missing file would stop the whole
+## generated script from loading; this way, if the pack is missing, only the
+## chains that use it print one error and do nothing.
+##
+## Adds to member_vars:
+##   const LBPacks = preload("res://addons/logic_bricks/runtime/packs.gd")
+##   var _lb_rt_<pack>_<alias> = LBPacks.runtime("<path>", "<Pack Name>")
+## and returns the variable name. Guard every use: if <var>: <var>.do_thing(...)
+func _append_pack_runtime(member_vars: Array[String], runtime_path: String, alias: String) -> String:
+	var pack := _own_pack()
+	var pack_id := str(pack.get("id", "pack"))
+	var pack_name := str(pack.get("name", pack_id))
+	var var_name := "_lb_rt_%s_%s" % [_sanitize_identifier(pack_id), _sanitize_identifier(alias)]
+	member_vars.append("const LBPacks = preload(\"res://addons/logic_bricks/runtime/packs.gd\")")
+	member_vars.append("var %s = LBPacks.runtime(\"%s\", \"%s\")" % [var_name, _gd_string(runtime_path), _gd_string(pack_name)])
+	return var_name
 
 
 ## Normalize a user-facing name into a safe generated GDScript identifier.
@@ -673,59 +745,104 @@ func _sanitize_identifier(value: String) -> String:
 	return sanitized
 
 
+const _GDSCRIPT_RESERVED_WORDS := [
+	"if", "elif", "else", "for", "while", "match", "when", "break", "continue", "pass",
+	"return", "class", "class_name", "extends", "is", "in", "as", "self", "super",
+	"signal", "func", "static", "const", "enum", "var", "breakpoint", "preload",
+	"await", "yield", "assert", "void", "and", "or", "not", "true", "false", "null",
+	"PI", "TAU", "INF", "NAN", "trait", "namespace",
+]
+
+
+## Why a typed variable name (a destination a brick writes to) cannot be used
+## as is, or "" when it is fine. Bricks report this instead of silently
+## rewriting the name, which would write to a different variable than the one
+## the user typed.
+func _destination_identifier_problem(raw_name: String) -> String:
+	var ident := raw_name.strip_edges()
+	if ident.is_empty():
+		return "is empty"
+	if not ident.is_valid_identifier():
+		return "'%s' is not a valid variable name (letters, numbers and _ only, not starting with a number)" % ident
+	if ident in _GDSCRIPT_RESERVED_WORDS:
+		return "'%s' is a reserved GDScript word" % ident
+	return ""
+
+
+## Base for member variables an action keeps between frames (a cached camera,
+## a tween...). A named action uses its name (so other bricks can refer to it);
+## an unnamed one gets a per-chain-slot name, so two unnamed actions on one
+## node never share state or declare the same member with different types.
+func _action_member_base(default_prefix: String, chain_name: String) -> String:
+	var named := _sanitize_identifier(instance_name.to_lower())
+	if not named.is_empty() and _destination_identifier_problem(named).is_empty():
+		return named
+	return _sanitize_identifier("%s_%s" % [default_prefix, chain_name])
+
+
 ## Check whether an editor/runtime node exposes a Logic Bricks variable by name.
 func _node_has_logic_variable(node: Node, variable_name: String) -> bool:
-	if node == null or variable_name.is_empty() or not node.has_meta("logic_bricks_variables"):
+	if node == null or variable_name.is_empty():
 		return false
-	var variables_data = node.get_meta("logic_bricks_variables")
-	if not (variables_data is Array):
+	if node.has_meta("logic_bricks_variables"):
+		var variables_data = node.get_meta("logic_bricks_variables")
+		if variables_data is Array:
+			for var_data in variables_data:
+				if var_data is Dictionary and str(var_data.get("name", "")).strip_edges() == variable_name:
+					return true
+	# A global ticked "Use in this script" is declared on the node as a proxy
+	# variable, so declaring it again would stop the script compiling.
+	return _node_uses_global_variable(node, variable_name)
+
+
+## True when variable_name is one of the project's global variables (any scene).
+func _is_project_global_variable(variable_name: String) -> bool:
+	if variable_name.is_empty():
 		return false
-	for var_data in variables_data:
-		if var_data is Dictionary and str(var_data.get("name", "")).strip_edges() == variable_name:
+	var globals = ProjectSettings.get_setting("logic_bricks/global_vars", [])
+	if not (globals is Array):
+		return false
+	for var_data in globals:
+		if var_data is Dictionary and str(var_data.get("name", "")).strip_edges().replace(" ", "_") == variable_name:
 			return true
 	return false
 
 
-## Shared collision-area lookup helper used by the 2D and 3D collision sensors.
-## area_type must be "Area2D" or "Area3D"; keeping the emitted helper identical
-## preserves generated-code behavior while removing duplicate brick implementations.
+func _node_uses_global_variable(node: Node, variable_name: String) -> bool:
+	if node == null or variable_name.is_empty() or not node.has_meta("logic_bricks_global_usage"):
+		return false
+	var usage = node.get_meta("logic_bricks_global_usage")
+	if not (usage is Dictionary) or usage.is_empty():
+		return false
+	var globals = ProjectSettings.get_setting("logic_bricks/global_vars", [])
+	if not (globals is Array):
+		return false
+	for var_data in globals:
+		if not (var_data is Dictionary):
+			continue
+		if str(var_data.get("name", "")).strip_edges().replace(" ", "_") != variable_name:
+			continue
+		if bool(usage.get(str(var_data.get("id", "")), false)):
+			return true
+	return false
+
+
+## Shared collision-area lookup helper used by the 2D collision sensor.
+## area_type must be "Area2D" or "Area3D". A blank name means this node itself.
 func _append_collision_area_helpers(member_vars: Array[String], area_type: String) -> void:
-	_append_standard_find_node_helpers(member_vars)
+	_append_target_finder(member_vars)
 	member_vars.append("")
 	member_vars.append("func _lb_find_collision_area_for_sensor(owner_node: Node, target_name: String) -> %s:" % area_type)
-	member_vars.append("\tif target_name.is_empty():")
+	member_vars.append("\tif target_name.strip_edges().is_empty():")
 	member_vars.append("\t\treturn owner_node as %s" % area_type)
-	member_vars.append("\tif owner_node is %s and owner_node.name == target_name:" % area_type)
-	member_vars.append("\t\treturn owner_node as %s" % area_type)
-	member_vars.append("\tvar found = _lb_find_node_by_name_recursive(owner_node, target_name)")
-	member_vars.append("\tif found is %s:" % area_type)
-	member_vars.append("\t\treturn found as %s" % area_type)
-	member_vars.append("\tvar owner_root = owner_node.get_owner() if is_instance_valid(owner_node) else null")
-	member_vars.append("\tif owner_root and owner_root != owner_node:")
-	member_vars.append("\t\tfound = _lb_find_node_by_name_recursive(owner_root, target_name)")
-	member_vars.append("\t\tif found is %s:" % area_type)
-	member_vars.append("\t\t\treturn found as %s" % area_type)
-	member_vars.append("\tvar scene_root = get_tree().current_scene")
-	member_vars.append("\tif scene_root and scene_root != owner_root and scene_root != owner_node:")
-	member_vars.append("\t\tfound = _lb_find_node_by_name_recursive(scene_root, target_name)")
-	member_vars.append("\t\tif found is %s:" % area_type)
-	member_vars.append("\t\t\treturn found as %s" % area_type)
-	member_vars.append("\tfound = _lb_find_node_by_name_recursive(get_tree().root, target_name)")
-	member_vars.append("\treturn found as %s" % area_type)
+	member_vars.append("\treturn _lb_find_target(target_name, \"%s\") as %s" % [area_type, area_type])
 
 
 ## Append the standard generated-code lookup for a named target node.
-## Used by UI actuators that accept Self or a node name.
+## Used by UI actions that accept Self or a node name. The brick must also call
+## _append_target_finder(member_vars).
 func _append_target_lookup(code_lines: Array[String], label: String, target_node_name: String, var_name: String) -> void:
-	code_lines.append("var _target_name_%s = \"%s\"" % [label, _gd_string(target_node_name)])
-	code_lines.append("if _target_name_%s.strip_edges().to_lower() == \"self\":" % label)
-	code_lines.append("\t%s = self" % var_name)
-	code_lines.append("else:")
-	code_lines.append("\tvar _scene_%s = get_tree().current_scene" % label)
-	code_lines.append("\tif _scene_%s:" % label)
-	code_lines.append("\t\t%s = _scene_%s.find_child(_target_name_%s, true, false)" % [var_name, label, label])
-	code_lines.append("\tif %s == null:" % var_name)
-	code_lines.append("\t\t%s = get_tree().root.find_child(_target_name_%s, true, false)" % [var_name, label])
+	code_lines.append("%s = _lb_find_target(\"%s\")" % [var_name, _gd_string(target_node_name.strip_edges())])
 
 
 ## Append the common generated assignment used by 2D, 3D, and UI text actuators.
@@ -734,6 +851,9 @@ func _append_set_text_code(code_lines: Array, text_node_var: String, value_expr:
 	code_lines.append("\t\t%s.text = %s" % [text_node_var, value_expr])
 	code_lines.append("\telif %s is RichTextLabel:" % text_node_var)
 	code_lines.append("\t\t%s.text = %s" % [text_node_var, value_expr])
+	# Button, LineEdit, TextEdit, CheckBox, LinkButton... any node with a text property.
+	code_lines.append("\telif \"text\" in %s:" % text_node_var)
+	code_lines.append("\t\t%s.set(\"text\", str(%s))" % [text_node_var, value_expr])
 	code_lines.append("\telse:")
 	code_lines.append("\t\tpush_warning(\"Text Actuator: found node is not a text node\")")
 
@@ -827,13 +947,21 @@ func _runtime_unique_label(chain_name: String) -> String:
 		base = "chain"
 	return "lb_%s_%d" % [base, abs(get_instance_id())]
 
+## Label for generated per-brick state (latches, counters, previous values).
+## Always built from the manager-supplied code namespace, which is unique per
+## sensor per chain. A custom display name is only appended for readability, so
+## two bricks named "Door" and "door" can never share the same state variable.
 func _unique_label(chain_name: String) -> String:
-	var label = instance_name if not instance_name.is_empty() else "%s_%s_%s" % [brick_name, chain_name, str(abs(str(properties).hash()))]
-	label = label.to_lower().replace(" ", "_")
-	var regex = RegEx.new()
-	regex.compile("[^a-z0-9_]")
-	label = regex.sub(label, "", true)
-	return label if not label.is_empty() else chain_name
+	var label := _sanitize_identifier(chain_name)
+	if label.is_empty():
+		label = "chain"
+	if not instance_name.is_empty():
+		var regex = RegEx.new()
+		regex.compile("[^a-z0-9_]")
+		var readable: String = regex.sub(instance_name.to_lower().replace(" ", "_"), "", true)
+		if not readable.is_empty():
+			label += "_" + readable
+	return label
 
 
 ## Escape text for use inside a generated GDScript string literal ("...").

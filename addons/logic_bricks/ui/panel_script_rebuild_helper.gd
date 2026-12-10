@@ -25,8 +25,9 @@ const GraphSnapshot = preload("res://addons/logic_bricks/core/graph_snapshot.gd"
 const CODE_START_MARKER: String = LogicBrickManager.CODE_START_MARKER
 const CODE_END_MARKER: String = LogicBrickManager.CODE_END_MARKER
 ## Start of a node lookup by name in generated code, before the quoted name:
-## find_child("X"...) or the cached form _lb_find_child_cached(root, "X").
-const FIND_CHILD_RX := "(?:find_child\\(|_lb_find_child_cached\\([^,()]*(?:\\(\\)[^,()]*)*,\\s*)"
+## _lb_find_target("X"...), or the older find_child("X"...) and
+## _lb_find_child_cached(root, "X") forms in scripts from earlier versions.
+const FIND_CHILD_RX := "(?:_lb_find_target\\(|find_child\\(|_lb_find_child_cached\\([^,()]*(?:\\(\\)[^,()]*)*,\\s*)"
 const META_SENSOR_PREFIX := "# LB_META_SENSOR "
 const META_CONTROLLER_PREFIX := "# LB_META_CONTROLLER "
 const META_ACTUATOR_PREFIX := "# LB_META_ACTUATOR "
@@ -35,7 +36,11 @@ const META_CONTROLLER_PREFIX_B64 := "# LB_META_CONTROLLER_B64 "
 const META_ACTUATOR_PREFIX_B64 := "# LB_META_ACTUATOR_B64 "
 const BRICK_BEGIN_PREFIX: String = LogicBrickManager.BRICK_BEGIN_PREFIX
 const BRICK_END_PREFIX: String = LogicBrickManager.BRICK_END_PREFIX
-const SCRIPT_SYNC_HASH_META := "logic_bricks_generated_source_hash"
+const SCRIPT_SYNC_HASH_META: String = preload("res://addons/logic_bricks/core/outdated_scripts.gd").GENERATED_HASH_META
+## Hash of each brick's generated code (graph node id -> sha256), recorded on
+## Apply. Sync only reads back bricks whose own code changed since then, so a
+## brick nobody edited can never be changed by an imperfect code parser.
+const SCRIPT_SYNC_RECORD_HASHES_META := "logic_bricks_generated_record_hashes"
 ## Column X positions for a clean Sensor | Controller | Actuator layout
 const COL_SENSOR     := 50.0
 const COL_CONTROLLER := 350.0
@@ -650,10 +655,14 @@ func sync_from_script() -> bool:
 
 	var changed := false
 	var changed_properties: Dictionary = {}  # graph node id -> full properties
+	var record_hashes = node.get_meta(SCRIPT_SYNC_RECORD_HASHES_META) if node.has_meta(SCRIPT_SYNC_RECORD_HASHES_META) else null
 	for record in records:
 		var meta: Dictionary = record.get("meta", {})
 		var graph_id := str(meta.get("graph_node_id", ""))
 		if graph_id.is_empty() or not by_id.has(graph_id):
+			continue
+		# Only bricks whose own generated code was edited are read back.
+		if record_hashes is Dictionary and str(record_hashes.get(graph_id, "")) == _record_code_hash(record):
 			continue
 		var index := int(by_id[graph_id])
 		var node_data: Dictionary = nodes[index]
@@ -665,7 +674,7 @@ func sync_from_script() -> bool:
 		var props: Dictionary = node_data.get("properties", {}).duplicate(true)
 		var brick_changed := false
 		for key in recovered:
-			if not props.has(key) or props[key] != recovered[key]:
+			if not props.has(key) or not _same_value(props[key], recovered[key]):
 				props[key] = recovered[key]
 				brick_changed = true
 		if brick_changed:
@@ -682,7 +691,7 @@ func sync_from_script() -> bool:
 		node.set_meta("logic_bricks_graph", graph_data)
 		_apply_properties_to_chain_meta(node, changed_properties)
 		panel._mark_scene_modified()
-	node.set_meta(SCRIPT_SYNC_HASH_META, block.sha256_text())
+	_record_script_hashes(node, block)
 
 	if changed and panel.current_node == node:
 		await panel._load_graph_from_metadata()
@@ -734,10 +743,11 @@ func sync_from_script_if_changed() -> bool:
 		return false
 	var current_hash := block.sha256_text()
 	var previous_hash := str(node.get_meta(SCRIPT_SYNC_HASH_META, ""))
-	if previous_hash.is_empty():
-		# First run after upgrading: establish a baseline. We do not assume old
-		# generated code differs from the graph just because it predates hashing.
-		node.set_meta(SCRIPT_SYNC_HASH_META, current_hash)
+	if previous_hash.is_empty() or not node.has_meta(SCRIPT_SYNC_RECORD_HASHES_META):
+		# First run after upgrading (no per-brick hashes yet): establish a
+		# baseline. Without them there is no way to tell which brick was edited,
+		# and reading back every brick could change bricks nobody touched.
+		_record_script_hashes(node, block)
 		return false
 	if current_hash == previous_hash:
 		return false
@@ -750,7 +760,34 @@ func record_current_script_hash() -> void:
 	var node: Node = panel.current_node
 	var block := _read_generated_block(node)
 	if not block.is_empty():
-		node.set_meta(SCRIPT_SYNC_HASH_META, block.sha256_text())
+		_record_script_hashes(node, block)
+
+
+## Remember the generated block's hash and each brick's code hash.
+func _record_script_hashes(node: Node, block: String) -> void:
+	node.set_meta(SCRIPT_SYNC_HASH_META, block.sha256_text())
+	var hashes: Dictionary = {}
+	for record in _extract_sync_records(block):
+		var graph_id := str(record.get("meta", {}).get("graph_node_id", ""))
+		if not graph_id.is_empty():
+			hashes[graph_id] = _record_code_hash(record)
+	node.set_meta(SCRIPT_SYNC_RECORD_HASHES_META, hashes)
+
+
+## "5" and "5.000" (or 5 and 5.0) are the same value, so reading code back
+## does not count them as an edit.
+func _same_value(a, b) -> bool:
+	if typeof(a) == typeof(b) and a == b:
+		return true
+	var sa := str(a).strip_edges()
+	var sb := str(b).strip_edges()
+	if sa.is_valid_float() and sb.is_valid_float():
+		return is_equal_approx(sa.to_float(), sb.to_float())
+	return false
+
+
+func _record_code_hash(record: Dictionary) -> String:
+	return str(record.get("code", "")).strip_edges().sha256_text()
 
 
 func _extract_sync_records(block: String) -> Array:

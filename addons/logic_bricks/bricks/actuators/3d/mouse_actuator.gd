@@ -44,7 +44,20 @@ func _initialize_properties() -> void:
 		"mouse_arrival_distance": "0.1",    # Distance considered reached for move modes
 		"mouse_facing_axis": "+z",          # Which local axis points at the cursor
 		"mouse_lock_y": true,               # Keep movement/aiming flat on the XZ plane
-		"click_button": "left"              # left, right, middle
+		"click_button": "left",             # left, right, middle
+		# Move To Mouse Click (point and click)
+		"ignore_ui": true,                  # clicks on buttons/panels don't walk
+		"use_navmesh": false,               # walk around obstacles with a NavigationAgent3D
+		"navigation_agent_node_name": "NavigationAgent3D",
+		"walk_to_markers": true,            # clicking an object walks to its WalkTo marker
+		"marker_name": "WalkTo",
+		"face_on_arrival": false,           # turn to face the object (or the marker's forward) on arrival
+		"facing_node": "",                  # node to turn; blank = the moving node
+		"forward_axis": "-z",
+		# RTS orders: only selected units answer the click, and they spread out
+		"selected_units_only": false,
+		"selected_group": "selected",
+		"spread_spacing": "1.5",
 	}
 
 
@@ -78,7 +91,7 @@ func get_property_definitions() -> Array:
 			"type": TYPE_STRING,
 			"default": "self",
 			"node_reference": true,
-			"node_picker_scope": "scene",
+			"node_picker_scope": "children",
 			"accepted_node_types": ["Node3D"]
 		},
 		{
@@ -86,7 +99,7 @@ func get_property_definitions() -> Array:
 			"type": TYPE_STRING,
 			"default": "self",
 			"node_reference": true,
-			"node_picker_scope": "scene",
+			"node_picker_scope": "children",
 			"accepted_node_types": ["Node3D"]
 		},
 		{
@@ -214,7 +227,18 @@ func get_property_definitions() -> Array:
 			"hint": PROPERTY_HINT_ENUM,
 			"hint_string": "Left,Right,Middle",
 			"default": "left"
-		}
+		},
+		{"name": "ignore_ui", "type": TYPE_BOOL, "default": true},
+		{"name": "use_navmesh", "type": TYPE_BOOL, "default": false},
+		{"name": "navigation_agent_node_name", "type": TYPE_STRING, "default": "NavigationAgent3D", "placeholder": "NavigationAgent3D (added for you if missing)", "visible_if": {"use_navmesh": true}},
+		{"name": "walk_to_markers", "type": TYPE_BOOL, "default": true},
+		{"name": "marker_name", "type": TYPE_STRING, "default": "WalkTo", "placeholder": "Marker3D name, e.g. WalkTo", "visible_if": {"walk_to_markers": true}},
+		{"name": "face_on_arrival", "type": TYPE_BOOL, "default": false},
+		{"name": "facing_node", "type": TYPE_STRING, "default": "", "placeholder": "blank = the moving node", "visible_if": {"face_on_arrival": true}},
+		{"name": "forward_axis", "type": TYPE_STRING, "hint": PROPERTY_HINT_ENUM, "hint_string": "-Z (Godot Default),+Z,-X,+X", "default": "-z", "visible_if": {"face_on_arrival": true}},
+		{"name": "selected_units_only", "type": TYPE_BOOL, "default": false},
+		{"name": "selected_group", "type": TYPE_STRING, "default": "selected", "placeholder": "e.g. selected", "group_picker": true, "visible_if": {"mode": "move_to_mouse_click", "selected_units_only": true}},
+		{"name": "spread_spacing", "type": TYPE_STRING, "default": "1.5", "placeholder": "0 = all go to the same spot", "visible_if": {"mode": "move_to_mouse_click", "selected_units_only": true}},
 	]
 
 
@@ -245,8 +269,10 @@ func get_field_visibility_rules(context_node: Node) -> Dictionary:
 					shown[child] = (mode in ["look_towards", "move_towards_cursor", "move_to_mouse_click"])
 				"mouse_velocity", "mouse_acceleration", "mouse_arrival_distance":
 					shown[child] = (mode in ["move_towards_cursor", "move_to_mouse_click"])
-				"click_button":
+				"click_button", "ignore_ui", "use_navmesh", "navigation_agent_node_name", "walk_to_markers", "marker_name", "face_on_arrival", "facing_node", "forward_axis", "selected_units_only":
 					shown[child] = (mode == "move_to_mouse_click")
+				"selected_group", "spread_spacing":
+					shown[child] = (mode == "move_to_mouse_click" and bool(properties.get("selected_units_only", false)))
 	return shown
 
 
@@ -481,28 +507,22 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 				code_lines.append("\t" + line)
 
 		"move_to_mouse_click":
-			var button_code = _mouse_button_code(click_button)
-			var click_pos_var = "_mouse_click_target_%s" % chain_name
-			var click_has_var = "_mouse_click_has_target_%s" % chain_name
-			var click_pressed_var = "_mouse_click_pressed_%s" % chain_name
-			var mouse_world_suffix = _safe_var_suffix("%s_click" % chain_name)
-			var mouse_world_hit_var = "_mouse_world_hit_%s" % mouse_world_suffix
-			var mouse_world_pos_var = "_mouse_world_pos_%s" % mouse_world_suffix
-			code_lines.append("var _mouse_click_now = Input.is_mouse_button_pressed(%s)" % button_code)
-			code_lines.append("if _mouse_click_now and not %s:" % click_pressed_var)
-			for line in _generate_mouse_world_point_code(mouse_world_suffix).split("\n"):
-				code_lines.append("\t" + line)
-			code_lines.append("\tif %s:" % mouse_world_hit_var)
-			code_lines.append("\t\t%s = %s" % [click_pos_var, mouse_world_pos_var])
-			code_lines.append("\t\t%s = true" % click_has_var)
-			code_lines.append("%s = _mouse_click_now" % click_pressed_var)
-			code_lines.append("if %s:" % click_has_var)
+			# Point and click: the walk lives in runtime/point_click.gd so the
+			# Arrived trigger (on any object) can see where it went.
+			var label := _unique_label(chain_name)
+			var axis := str(properties.get("forward_axis", "-z")).to_lower().replace("_", " ").split(" ")[0].strip_edges()
+			if not axis in ["-z", "+z", "-x", "+x"]:
+				axis = "-z"
+			code_lines.append("# Move To Mouse Click (point and click)")
 			for line in _generate_mouse_target_ref(mouse_target).split("\n"):
-				code_lines.append("\t" + line)
-			for line in _generate_move_to_point_code(click_pos_var, mouse_velocity, mouse_acceleration, mouse_arrival_distance, mouse_lock_y, "_mouse_node").split("\n"):
-				code_lines.append("\t" + line)
-			code_lines.append("\tif _mouse_node and _mouse_node.global_position.distance_to(%s) <= (%s):" % [click_pos_var, _numeric_expr(mouse_arrival_distance)])
-			code_lines.append("\t\t%s = false" % click_has_var)
+				code_lines.append(line)
+			var opts := "{\"button\": %s, \"speed\": float(%s), \"accel\": float(%s), \"arrival\": float(%s), \"lock_y\": %s" % [_mouse_button_code(click_button), _numeric_expr(mouse_velocity), _numeric_expr(mouse_acceleration), _numeric_expr(mouse_arrival_distance), str(bool(mouse_lock_y)).to_lower()]
+			opts += ", \"ignore_ui\": %s, \"use_navmesh\": %s, \"agent_name\": \"%s\"" % [str(bool(properties.get("ignore_ui", true))).to_lower(), str(bool(properties.get("use_navmesh", false))).to_lower(), _gd_string(str(properties.get("navigation_agent_node_name", "NavigationAgent3D")).strip_edges())]
+			opts += ", \"walk_to_markers\": %s, \"marker_name\": \"%s\"" % [str(bool(properties.get("walk_to_markers", true))).to_lower(), _gd_string(str(properties.get("marker_name", "WalkTo")).strip_edges())]
+			if bool(properties.get("selected_units_only", false)):
+				opts += ", \"selected_group\": \"%s\", \"spread\": float(%s)" % [_gd_string(str(properties.get("selected_group", "selected")).strip_edges()), _numeric_expr(properties.get("spread_spacing", "1.5"), "0.0")]
+			opts += ", \"face_on_arrival\": %s, \"facing_node\": \"%s\", \"forward_axis\": \"%s\"}" % [str(bool(properties.get("face_on_arrival", false))).to_lower(), _gd_string(str(properties.get("facing_node", "")).strip_edges()), axis]
+			code_lines.append("\tLBPointClick.click_move(self, _mouse_node, \"%s\", %s, _delta)" % [label, opts])
 
 	var result = {
 		"actuator_code": "\n".join(code_lines)
@@ -528,13 +548,9 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 			result["ready_code"].append("if not get_tree().physics_interpolation: push_warning(\"Mouse Look: turn on Project Settings > Physics > Common > Physics Interpolation (Apply Code does this) for smooth turning.\")")
 		result["methods"] = ["input_handler::if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:\n\t_logic_mouse_record_motion(event.relative)\nelif event is InputEventKey and event.keycode == KEY_ESCAPE and event.pressed and not event.echo:\n\t_logic_mouse_delta = Vector2.ZERO\n\t_logic_mouse_events.clear()\n\tInput.mouse_mode = Input.MOUSE_MODE_VISIBLE\nelif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:\n\t_logic_mouse_delta = Vector2.ZERO\n\t_logic_mouse_events.clear()\n\tInput.mouse_mode = Input.MOUSE_MODE_CAPTURED"]
 		result["methods"].append(MOUSE_TICK_INPUT_METHOD)
-		result["methods"].append("\nfunc _logic_mouse_look_target(path: String) -> Node3D:\n\tvar cached: Dictionary = _logic_mouse_look_targets.get(path, {})\n\tvar target = cached.get(\"node\")\n\tif is_instance_valid(target):\n\t\treturn target\n\tvar now := Time.get_ticks_msec()\n\tif now < int(cached.get(\"retry_at\", 0)):\n\t\treturn null\n\ttarget = get_node_or_null(NodePath(path))\n\tif target == null and get_tree().current_scene:\n\t\ttarget = get_tree().current_scene.find_child(path, true, false)\n\tif target == null:\n\t\ttarget = get_tree().root.find_child(path, true, false)\n\tif not target is Node3D:\n\t\ttarget = null\n\t_logic_mouse_look_targets[path] = {\"node\": target, \"retry_at\": now + 1000}\n\treturn target\n")
+		result["methods"].append("\nfunc _logic_mouse_look_target(path: String) -> Node3D:\n\tvar cached: Dictionary = _logic_mouse_look_targets.get(path, {})\n\tvar target = cached.get(\"node\")\n\tif is_instance_valid(target):\n\t\treturn target\n\tvar now := Time.get_ticks_msec()\n\tif now < int(cached.get(\"retry_at\", 0)):\n\t\treturn null\n\ttarget = _lb_find_target(path)\n\tif not target is Node3D:\n\t\ttarget = null\n\t_logic_mouse_look_targets[path] = {\"node\": target, \"retry_at\": now + 1000}\n\treturn target\n")
 	if mode == "move_to_mouse_click":
-		result["member_vars"] = [
-			"var _mouse_click_target_%s: Vector3 = Vector3.ZERO" % chain_name,
-			"var _mouse_click_has_target_%s: bool = false" % chain_name,
-			"var _mouse_click_pressed_%s: bool = false" % chain_name
-		]
+		result["member_vars"] = ["const LBPointClick = preload(\"res://addons/logic_bricks/runtime/point_click.gd\")"]
 	return result
 
 
@@ -619,11 +635,7 @@ func _generate_mouse_target_ref(target_name: String) -> String:
 		lines.append("var _mouse_node = self")
 	else:
 		var escaped = _gd_string(str(target_name))
-		lines.append("var _mouse_node = get_node_or_null(\"%s\")" % escaped)
-		lines.append("if _mouse_node == null and get_tree().current_scene:")
-		lines.append("\t_mouse_node = get_tree().current_scene.find_child(\"%s\", true, false)" % escaped)
-		lines.append("if _mouse_node == null:")
-		lines.append("\t_mouse_node = get_tree().root.find_child(\"%s\", true, false)" % escaped)
+		lines.append("var _mouse_node = _lb_find_target(\"%s\")" % escaped)
 	lines.append("if _mouse_node and _mouse_node is Node3D:")
 	return "\n".join(lines)
 
@@ -713,9 +725,9 @@ func _generate_move_to_point_code(target_pos: String, velocity, acceleration, ar
 
 func get_tooltip_definitions() -> Dictionary:
 	return {
-		"_description": "Controls cursor visibility, mouse-look rotation, and mouse cursor world interactions.",
+		"_description": "Controls cursor visibility, mouse-look rotation, and mouse cursor world interactions. For controller look, use Joystick Look.",
 		"enable_physics_interpolation": "Turn on physics interpolation in Project Settings (done when you press Apply Code) for smooth physics-tick mouse look. This affects the whole scene and adds up to one physics tick of visual delay. Disable if your project manages interpolation itself. Camera targets should use Inherit or On.",
-		"mode": "Cursor Visibility: show/hide the OS cursor.\nMouse Look: rotate from mouse movement.\nLook Towards: face the world point under the cursor.\nMove Towards Cursor: continuously move toward the world point under the cursor.\nMove To Mouse Click: store the clicked world point and move to it.",
+		"mode": "Cursor Visibility: show/hide the OS cursor.\nMouse Look: rotate from mouse movement. For a controller, add the Joystick Look action (Actions > Motion) next to it.\nLook Towards: face the world point under the cursor.\nMove Towards Cursor: continuously move toward the world point under the cursor.\nMove To Mouse Click: walk to the clicked spot (point and click). Use the Arrived trigger to react when the walk ends.\nOn a CharacterBody3D this sets velocity: add Character Physics to move it.",
 		"cursor_visible": "Show or hide the OS mouse cursor.",
 		"x_sensitivity": "Horizontal mouse-look sensitivity. Higher = faster turning.",
 		"y_sensitivity": "Vertical mouse-look sensitivity. Higher = faster looking up/down.",
@@ -731,4 +743,15 @@ func get_tooltip_definitions() -> Dictionary:
 		"mouse_facing_axis": "Which local axis points toward the cursor world point.",
 		"mouse_lock_y": "Keep movement/aiming flat on the XZ plane.",
 		"click_button": "Mouse button that stores the Move To Mouse Click destination.",
+		"ignore_ui": "Clicks on UI (buttons, panels, inventory slots, dialog boxes) don't make the character walk.\nAn invisible layout node covering most of the screen (like a UI scene's full-screen root Control) doesn't count as UI.",
+		"use_navmesh": "Walk around walls and furniture using the level's baked NavigationRegion3D.\nOff: walk in a straight line to the clicked point.\nA NavigationAgent3D child is added for you if the node doesn't have one.",
+		"navigation_agent_node_name": "Name of the NavigationAgent3D on the moving node. Added automatically if it doesn't exist.",
+		"walk_to_markers": "Clicking an object that has a Marker3D child called WalkTo (or the name below) walks to that marker instead of the clicked spot.\nPut the marker where the character should stand, rotated to face the object.",
+		"marker_name": "Name of the marker child to walk to, e.g. WalkTo.",
+		"face_on_arrival": "On arrival, turn to face the object (or the way the WalkTo marker points).",
+		"facing_node": "Node to turn on arrival, usually the mesh. Blank = the moving node itself.",
+		"forward_axis": "Which way the Facing Node's model looks. Same setting as Look At Input and Teleport.",
+		"selected_units_only": "RTS orders: only answer a click while this unit is selected (in the Selected Group, see the Select action). Put this on every unit with an Always trigger.\nUse a different Click Button than the Select action, usually Right.\nA unit that is deselected while walking keeps going to where it was sent.",
+		"selected_group": "The group selected units are in (the Select action's Selected Group).",
+		"spread_spacing": "How far apart the selected units stand around the clicked spot, so they don't all pile up on one point. 0 = everyone goes to the same spot.\nIgnored when the click lands on an object's WalkTo marker.",
 	}

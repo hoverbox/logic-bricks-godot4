@@ -87,7 +87,7 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 	member_vars.append("var %s: CanvasItem = null" % node_var)
 	if export_node_name and node_name_source != "string_variable":
 		member_vars.append("@export var %s: String = \"%s\"" % [node_name_var, _gd_string(target_node_name)])
-	_append_find_node_helpers(member_vars)
+	_append_local_first_find_helper(member_vars)
 
 	var name_expr = "\"%s\"" % _gd_string(target_node_name)
 	if node_name_source == "string_variable" and not target_node_name.is_empty():
@@ -103,7 +103,7 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 		code_lines.append("\t%s = %s" % [target_var, color_str])
 		code_lines.append("else:")
 		code_lines.append("\tpush_warning(\"Modulate Actuator: could not find CanvasItem named '\" + str(_target_name_%s) + \"'\")" % label)
-		var post_line = "if %s: %s.%s = %s.%s.lerp(%s, %s * delta)" % [node_var, node_var, target, node_var, target, target_var, speed]
+		var post_line = "if is_instance_valid(%s): %s.%s = %s.%s.lerp(%s, clampf(%s * delta, 0.0, 1.0))" % [node_var, node_var, target, node_var, target, target_var, speed]
 		return {"actuator_code": "\n".join(code_lines), "member_vars": member_vars, "post_process_code": [post_line]}
 	else:
 		code_lines.append("if %s:" % node_var)
@@ -115,8 +115,9 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 func _append_resolve_code(code_lines: Array[String], node_var: String, label: String, name_expr: String, expected_type: String, actuator_name: String) -> void:
 	code_lines.append("# %s" % _gd_string(str(actuator_name)))
 	code_lines.append("var _target_name_%s = %s" % [label, name_expr])
-	code_lines.append("if %s == null or %s.name != _target_name_%s:" % [node_var, node_var, label])
-	code_lines.append("\tvar _found_%s = _lb_find_node_in_current_scene(_target_name_%s)" % [label, label])
+	code_lines.append("if not is_instance_valid(%s) or %s.name != _target_name_%s:" % [node_var, node_var, label])
+	code_lines.append("\t%s = null  # cleared first so a failed lookup never keeps a stale target" % node_var)
+	code_lines.append("\tvar _found_%s = _lb_find_target(_target_name_%s)" % [label, label])
 	code_lines.append("\tif _found_%s is %s:" % [label, expected_type])
 	code_lines.append("\t\t%s = _found_%s" % [node_var, label])
 	code_lines.append("\telse:")

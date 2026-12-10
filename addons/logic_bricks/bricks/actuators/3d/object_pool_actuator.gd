@@ -207,19 +207,51 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 	member_vars.append("\t\t\tchild.set_deferred(\"disabled\", not enabled)")
 	member_vars.append("\t\t_pool_set_collision(child, enabled)")
 	member_vars.append("")
+	# Release/acquire: a pooled object that is waiting in the pool is hidden,
+	# has no collision AND stops processing (scripts, timers, audio, animation),
+	# and its physics motion is cleared when it is used again. A scene can add
+	# _on_pool_acquire()/_on_pool_release() methods to reset its own state.
+	member_vars.append("func _pool_release(node) -> void:")
+	member_vars.append("\t_pool_set_collision(node, false)")
+	member_vars.append("\tnode.visible = false")
+	member_vars.append("\tnode.process_mode = Node.PROCESS_MODE_DISABLED")
+	member_vars.append("\tif node.has_method(\"_on_pool_release\"):")
+	member_vars.append("\t\tnode._on_pool_release()")
+	member_vars.append("")
+	member_vars.append("func _pool_acquire(node) -> void:")
+	member_vars.append("\tnode.process_mode = Node.PROCESS_MODE_INHERIT")
+	member_vars.append("\tif \"linear_velocity\" in node:")
+	member_vars.append("\t\tnode.set(\"linear_velocity\", node.get(\"linear_velocity\") * 0)")
+	member_vars.append("\t\tnode.set(\"angular_velocity\", node.get(\"angular_velocity\") * 0)")
+	member_vars.append("\telif \"velocity\" in node:")
+	member_vars.append("\t\tnode.set(\"velocity\", node.get(\"velocity\") * 0)")
+	member_vars.append("\tif node.has_method(\"reset_physics_interpolation\"):")
+	member_vars.append("\t\tnode.reset_physics_interpolation()")
+	member_vars.append("\t_pool_set_collision(node, true)")
+	member_vars.append("\tnode.visible = true")
+	member_vars.append("\tif node.has_method(\"_on_pool_acquire\"):")
+	member_vars.append("\t\tnode._on_pool_acquire()")
+	member_vars.append("")
+	# When the spawner leaves the tree, free the idle pooled objects it created
+	# (they live beside the spawner, so they would otherwise stay behind).
+	member_vars.append("func _pool_free_idle_%s() -> void:" % _export_label)
+	member_vars.append("\tfor _sub in %s:" % pools_var)
+	member_vars.append("\t\tfor _idle in _sub:")
+	member_vars.append("\t\t\tif is_instance_valid(_idle) and not _idle.visible:")
+	member_vars.append("\t\t\t\t_idle.queue_free()")
+	member_vars.append("")
 	# Pool grow helper — grows a sub-pool by adding new instances up to the requested total
 	var scenes_array_var = "_pool_scenes_%s" % _export_label
 	member_vars.append("var %s: Array = []  # PackedScenes parallel to %s" % [scenes_array_var, pools_var])
 	member_vars.append("")
 	member_vars.append("func _pool_grow_%s(sub_pool_index: int, new_total: int) -> void:" % _export_label)
-	member_vars.append("\tif sub_pool_index >= %s.size(): return" % pools_var)
+	member_vars.append("\tif sub_pool_index < 0 or sub_pool_index >= %s.size(): return" % pools_var)
 	member_vars.append("\tvar _sub = %s[sub_pool_index]" % pools_var)
 	member_vars.append("\tvar _scene = %s[sub_pool_index]" % scenes_array_var)
 	member_vars.append("\tfor _gi in range(_sub.size(), new_total):")
 	member_vars.append("\t\tvar _new_inst = _scene.instantiate()")
 	member_vars.append("\t\tget_parent().add_child(_new_inst)")
-	member_vars.append("\t\t_new_inst.visible = false")
-	member_vars.append("\t\t_pool_set_collision(_new_inst, false)")
+	member_vars.append("\t\t_pool_release(_new_inst)")
 	member_vars.append("\t\t_sub.append(_new_inst)")
 
 	# Lifespan: per-object spawn-time tracking
@@ -245,36 +277,46 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 		pre_process_code.append("\t\t\t\tif %s.has(_lid_%s):" % [timers_var, _export_label])
 		pre_process_code.append("\t\t\t\t\tif _now_ms_%s - %s[_lid_%s] >= %s:" % [_export_label, timers_var, _export_label, lifespan_ms])
 		pre_process_code.append("\t\t\t\t\t\t%s.erase(_lid_%s)" % [timers_var, _export_label])
-		pre_process_code.append("\t\t\t\t\t\t_pool_set_collision(_lobj_%s, false)" % _export_label)
-		pre_process_code.append("\t\t\t\t\t\t_lobj_%s.visible = false" % _export_label)
+		pre_process_code.append("\t\t\t\t\t\t_pool_release(_lobj_%s)" % _export_label)
 
 	# _ready: create one sub-pool per scene type
 	ready_code.append("# Object Pool: pre-allocate pools")
 	ready_code.append("await get_tree().process_frame")
-	for i in valid_scenes.size():
-		var path = valid_scenes[i]
-		var sz   = valid_sizes[i]
-		var sv   = "_pool_scene_%s_%d" % [_export_label, i]
-		var pv   = "_pool_%s_%d" % [_export_label, i]
-		var cap_var = "_pool_cap_%s_%d" % [_export_label, i]
-		member_vars.append("var %s: PackedScene = preload(\"%s\")" % [sv, _gd_string(str(path))])
-		ready_code.append("var %s: Array = []" % pv)
-		ready_code.append("for _i_%d in range(%s):" % [i, sz])
-		ready_code.append("\tvar _inst_%s_%d = %s.instantiate()" % [_export_label, i, sv])
-		ready_code.append("\tget_parent().add_child(_inst_%s_%d)" % [_export_label, i])
-		ready_code.append("\t_inst_%s_%d.visible = false" % [_export_label, i])
-		ready_code.append("\t_pool_set_collision(_inst_%s_%d, false)" % [_export_label, i])
-		ready_code.append("\t%s.append(_inst_%s_%d)" % [pv, _export_label, i])
-		ready_code.append("%s.append(%s)" % [pools_var, pv])
-		ready_code.append("%s.append(%s)" % [scenes_array_var, sv])
-		# If pool size is a variable, track last-known capacity and grow on increase
-		if _is_variable(sz):
-			member_vars.append("var %s: int = 0" % cap_var)
-			ready_code.append("%s = %s" % [cap_var, sz])
-			code_lines.append("# Auto-grow pool %d when %s increases" % [i, _gd_string(str(sz))])
-			code_lines.append("if %s > %s:" % [sz, cap_var])
-			code_lines.append("\t_pool_grow_%s(%d, %s)" % [_export_label, i, sz])
-			code_lines.append("\t%s = %s" % [cap_var, sz])
+	ready_code.append("if not tree_exiting.is_connected(_pool_free_idle_%s):" % _export_label)
+	ready_code.append("\ttree_exiting.connect(_pool_free_idle_%s)" % _export_label)
+	# One sub-pool per scene, shared by every Object Pool brick on this node with
+	# the same pool name. Names that differ per brick (chain) keep the script's
+	# duplicate-line removal from stripping a second brick's loop body, and the
+	# has() guard stops a second brick from allocating the same scene twice.
+	# Despawn All only empties the pools, so it allocates nothing.
+	if action != "despawn_all":
+		for i in valid_scenes.size():
+			var path = valid_scenes[i]
+			var sz   = valid_sizes[i]
+			var scene_key = "%s_%d" % [_export_label, absi(hash(path))]
+			var sv   = "_pool_scene_%s" % scene_key
+			var pv   = "_pool_%s_%s_%d" % [_export_label, chain_name, i]
+			var iv   = "_i_%s_%d" % [chain_name, i]
+			var inst = "_inst_%s_%s_%d" % [_export_label, chain_name, i]
+			var cap_var = "_pool_cap_%s_%s_%d" % [_export_label, chain_name, i]
+			member_vars.append("var %s: PackedScene = preload(\"%s\")" % [sv, _gd_string(str(path))])
+			ready_code.append("if not %s.has(%s):  # %s" % [scenes_array_var, sv, chain_name])
+			ready_code.append("\tvar %s: Array = []" % pv)
+			ready_code.append("\tfor %s in range(%s):" % [iv, sz])
+			ready_code.append("\t\tvar %s = %s.instantiate()" % [inst, sv])
+			ready_code.append("\t\tget_parent().add_child(%s)" % inst)
+			ready_code.append("\t\t_pool_release(%s)" % inst)
+			ready_code.append("\t\t%s.append(%s)" % [pv, inst])
+			ready_code.append("\t%s.append(%s)" % [pools_var, pv])
+			ready_code.append("\t%s.append(%s)  # %s" % [scenes_array_var, sv, chain_name])
+			# If pool size is a variable, track last-known capacity and grow on increase
+			if _is_variable(sz):
+				member_vars.append("var %s: int = 0" % cap_var)
+				ready_code.append("%s = %s" % [cap_var, sz])
+				code_lines.append("# Auto-grow pool for %s when %s increases" % [_gd_string(str(path)), _gd_string(str(sz))])
+				code_lines.append("if %s > %s:" % [sz, cap_var])
+				code_lines.append("\t_pool_grow_%s(%s.find(%s), %s)" % [_export_label, scenes_array_var, sv, sz])
+				code_lines.append("\t%s = %s" % [cap_var, sz])
 
 	# Position/rotation helper lines (reused in spawn code)
 	var pos_lines: Array[String] = []
@@ -283,7 +325,7 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 		if inherit_rot:
 			pos_lines.append("\t\t_spawn_obj.global_rotation = global_rotation")
 	elif not spawn_node_path.is_empty():
-		pos_lines.append("\t\tvar _sp = get_node_or_null(\"%s\")" % _gd_string(str(spawn_node_path)))
+		pos_lines.append("\t\tvar _sp = _lb_find_target(\"%s\")" % _gd_string(str(spawn_node_path)))
 		pos_lines.append("\t\tif _sp:")
 		pos_lines.append("\t\t\t_spawn_obj.global_position = _sp.global_position")
 		if inherit_rot:
@@ -322,8 +364,7 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 					code_lines.append("%s\t\tif not _spawn_obj.visible:" % ind2)
 					for l in pos_lines:
 						code_lines.append(ind2 + "\t" + l)
-					code_lines.append("%s\t\t\t_pool_set_collision(_spawn_obj, true)" % ind2)
-					code_lines.append("%s\t\t\t_spawn_obj.visible = true" % ind2)
+					code_lines.append("%s\t\t\t_pool_acquire(_spawn_obj)" % ind2)
 					if uses_lifespan:
 						code_lines.append("%s\t\t\t%s[_spawn_obj.get_instance_id()] = Time.get_ticks_msec()" % [ind2, timers_var])
 					code_lines.append("%s\t\t\t_spawned = true" % ind2)
@@ -335,8 +376,7 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 					code_lines.append("%s\t\tif not _spawn_obj.visible:" % ind2)
 					for l in pos_lines:
 						code_lines.append(ind2 + "\t" + l)
-					code_lines.append("%s\t\t\t_pool_set_collision(_spawn_obj, true)" % ind2)
-					code_lines.append("%s\t\t\t_spawn_obj.visible = true" % ind2)
+					code_lines.append("%s\t\t\t_pool_acquire(_spawn_obj)" % ind2)
 					if uses_lifespan:
 						code_lines.append("%s\t\t\t%s[_spawn_obj.get_instance_id()] = Time.get_ticks_msec()" % [ind2, timers_var])
 					code_lines.append("%s\t\t\t_spawned = true" % ind2)
@@ -345,8 +385,8 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 		"despawn_all":
 			code_lines.append("for _sub_pool in %s:" % pools_var)
 			code_lines.append("\tfor _spawn_obj in _sub_pool:")
-			code_lines.append("\t\t_pool_set_collision(_spawn_obj, false)")
-			code_lines.append("\t\t_spawn_obj.visible = false")
+			code_lines.append("\t\tif _spawn_obj.visible:")
+			code_lines.append("\t\t\t_pool_release(_spawn_obj)")
 
 	return {
 		"actuator_code":    "\n".join(code_lines),

@@ -144,25 +144,34 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 	if use_max_speed:
 		code_lines.append("\t# Clamp to max speed")
 		code_lines.append("\tvar _lv = get(\"linear_velocity\")")
-		code_lines.append("\tif _lv.length() > %s:" % ms)
+		code_lines.append("\tif %s > 0.0 and _lv.length() > %s:  # 0 = unlimited" % [ms, ms])
 		code_lines.append("\t\tset(\"linear_velocity\", _lv.normalized() * %s)" % ms)
 
 	code_lines.append("elif \"velocity\" in self:")  # CharacterBody3D has velocity
-	code_lines.append("\t# For CharacterBody3D, set velocity directly")
+	code_lines.append("\t# CharacterBody3D: same Set / Add / Average modes on velocity")
 	if local:
 		code_lines.append("\tvar _velocity = global_transform.basis.orthonormalized() * Vector3(%s, %s, %s)" % [vx, vy, vz])
 	else:
 		code_lines.append("\tvar _velocity = Vector3(%s, %s, %s)" % [vx, vy, vz])
-	code_lines.append("\tset(\"velocity\", _velocity)")
+	match mode:
+		"add":
+			code_lines.append("\tset(\"velocity\", get(\"velocity\") + _velocity)")
+		"average":
+			code_lines.append("\tset(\"velocity\", (get(\"velocity\") + _velocity) / 2.0)")
+		_:
+			code_lines.append("\tset(\"velocity\", _velocity)")
 
 	# Clamp to max speed for CharacterBody3D too
 	if use_max_speed:
-		code_lines.append("\t# Clamp to max speed")
+		code_lines.append("\t# Clamp to max speed (0 = unlimited)")
 		code_lines.append("\tvar _cv = get(\"velocity\")")
-		code_lines.append("\tif _cv.length() > %s:" % ms)
+		code_lines.append("\tif %s > 0.0 and _cv.length() > %s:" % [ms, ms])
 		code_lines.append("\t\tset(\"velocity\", _cv.normalized() * %s)" % ms)
 
-	code_lines.append("\tcall(\"move_and_slide\")")
+	# Character Physics already calls move_and_slide() once per frame; calling it
+	# here too would move the body twice.
+	code_lines.append("\tif not has_meta(\"_lb_character_3d_physics\"):")
+	code_lines.append("\t\tcall(\"move_and_slide\")")
 	code_lines.append("else:")
 	code_lines.append("\tpush_warning(\"Linear Velocity Actuator: Node must be RigidBody3D or CharacterBody3D\")")
 

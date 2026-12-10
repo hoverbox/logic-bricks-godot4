@@ -48,9 +48,16 @@ func get_tooltip_definitions() -> Dictionary:
 		"_description": "Configures a 2D split-screen layout using SubViewports and Camera2D nodes.",
 	}
 
+## The split-screen layer, viewports and cameras are built once and kept across
+## logic state changes (resetting them stopped the split screen from updating
+## while the old overlay stayed on screen).
+func get_kept_member_vars() -> PackedStringArray:
+	return PackedStringArray(["_ss2_*"])
+
+
 func generate_code(_node: Node, chain_name: String) -> Dictionary:
-	var camera_1_name := _gd_string(str(properties.get("camera_1_node_name", "Camera2D")))
-	var camera_2_name := _gd_string(str(properties.get("camera_2_node_name", "Camera2D2")))
+	var camera_1_name := str(properties.get("camera_1_node_name", "Camera2D"))
+	var camera_2_name := str(properties.get("camera_2_node_name", "Camera2D2"))
 	var vertical := str(properties.get("layout", "vertical")).to_lower().begins_with("vertical")
 	var stable_id := _id(chain_name)
 
@@ -82,6 +89,8 @@ func generate_code(_node: Node, chain_name: String) -> Dictionary:
 		"\tproxy.rotation_smoothing_enabled = false",
 		"\tproxy.ignore_rotation = source.ignore_rotation",
 		"\tproxy.enabled = true",
+		"\t# Tell other bricks (Screen Flash) which on-screen view shows this camera.",
+		"\tsource.set_meta(\"_lb_split_viewport\", proxy.get_viewport())",
 		"",
 		"func %s() -> void:" % setup_func,
 		"\tawait get_tree().process_frame",
@@ -91,6 +100,9 @@ func generate_code(_node: Node, chain_name: String) -> Dictionary:
 		"\t%s.name = \"LogicBricksSplitScreen2D_%s\"" % [layer_var, _gd_string(str(stable_id))],
 		"\t%s.layer = 100" % layer_var,
 		"\tget_tree().root.add_child(%s)" % layer_var,
+		"\t# The layer lives under the SceneTree root, so free it when this node leaves",
+		"\t# the tree (scene change) instead of leaving the old overlay behind.",
+		"\ttree_exiting.connect(%s.queue_free, CONNECT_ONE_SHOT)" % layer_var,
 		"\t%s = Control.new()" % root_var,
 		"\t%s.name = \"SplitScreenRoot\"" % root_var,
 		"\t%s.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)" % root_var,
@@ -151,7 +163,11 @@ func generate_code(_node: Node, chain_name: String) -> Dictionary:
 		"\tvar _ss2_screen_size := get_viewport().get_visible_rect().size",
 		"\tvar _ss2_half_size := Vector2(_ss2_screen_size.x * %s, _ss2_screen_size.y * %s)" % ["0.5" if vertical else "1.0", "1.0" if vertical else "0.5"],
 		"\tfor _ss2_i in range(min(%s.size(), %s.size())):" % [sources_var, proxies_var],
-		"\t\tif %s[_ss2_i] != null and is_instance_valid(%s[_ss2_i]):" % [sources_var, sources_var],
+		"\t\tif not is_instance_valid(%s[_ss2_i]):" % sources_var,
+		"\t\t\t# The source camera was replaced: find it again by name",
+		"\t\t\tvar _ss2_again = get_tree().current_scene.find_child([\"%s\", \"%s\"][_ss2_i], true, false) if get_tree().current_scene else null" % [_gd_string(str(camera_1_name)), _gd_string(str(camera_2_name))],
+		"\t\t\t%s[_ss2_i] = _ss2_again as Camera2D" % sources_var,
+		"\t\tif is_instance_valid(%s[_ss2_i]):" % sources_var,
 		"\t\t\t%s(%s[_ss2_i], %s[_ss2_i])" % [sync_func, sources_var, proxies_var],
 		"\tfor _ss2_i in range(min(%s.size(), %s.size())):" % [containers_var, viewports_var],
 		"\t\tvar _ss2_box := %s[_ss2_i]" % containers_var,

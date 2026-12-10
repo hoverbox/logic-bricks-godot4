@@ -93,7 +93,7 @@ func get_tooltip_definitions() -> Dictionary:
 		"detection_mode": "Any: active if at least one object detected\nAll: active if all objects in group detected\nNone: active if no objects detected",
 		"inverse": "Invert the result.",
 		"store_object": "Store the nearest detected object in a variable.",
-		"object_variable": "Variable name to store the detected object.",
+		"object_variable": "Variable that gets the nearest detected object. Use a String variable to store its name (empty when nothing is in range).",
 		"check_interval": "Seconds between checks. 0 = check every frame.\nChecking less often saves work when many objects use Proximity; between checks the trigger keeps its last result. 0.2 (five times a second) is usually plenty for enemies noticing the player.",
 	}
 
@@ -123,18 +123,18 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 
 	# Get potential targets
 	if target_group.is_empty():
-		code_lines.append("# Proximity: scan all Node2D objects")
-		code_lines.append("var _prox_targets: Array[Node] = []")
-		code_lines.append("for _n in get_tree().root.get_children():")
-		code_lines.append("\tif _n is Node2D and _n != self:")
-		code_lines.append("\t\t_prox_targets.append(_n)")
-		code_lines.append("\tfor _c in _n.get_children():")
-		code_lines.append("\t\tif _c is Node2D and _c != self:")
-		code_lines.append("\t\t\t_prox_targets.append(_c)")
+		# Search the whole tree, so objects nested under organizing nodes
+		# (Level/Enemies/Enemy) are found too. Use Check Interval or a target
+		# group in big scenes, since this looks at every Node2D.
+		code_lines.append("# Proximity: scan all Node2D objects (any depth)")
+		code_lines.append("var _prox_targets: Array[Node] = get_tree().root.find_children(\"*\", \"Node2D\", true, false)")
 	else:
 		code_lines.append("var _prox_targets = get_tree().get_nodes_in_group(\"%s\")" % _gd_string(str(target_group)))
 
 	code_lines.append("var _detected_objects: Array[Node] = []")
+	# Counts the same candidates the loop below can detect (in the group, the
+	# right node type, not this object), so All mode can actually succeed.
+	code_lines.append("var _prox_eligible: int = 0")
 	var keep_nearest: bool = store_object and not str(object_var).strip_edges().is_empty()
 	if keep_nearest:
 		code_lines.append("var _prox_nearest: Node = null")
@@ -156,8 +156,9 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 
 	# Detection loop
 	code_lines.append("for _pt in _prox_targets:")
-	code_lines.append("\tif _pt == self or not _pt is Node2D:")
+	code_lines.append("\tif _pt == self or not _pt is Node2D or is_ancestor_of(_pt):")
 	code_lines.append("\t\tcontinue")
+	code_lines.append("\t_prox_eligible += 1")
 	code_lines.append("\tvar _to_target = _pt.global_position - global_position")
 	code_lines.append("\tvar _dist = _to_target.length()")
 	code_lines.append("\tif _dist > %s or _dist < 0.01:" % _num("distance", 10.0, 2))
@@ -188,8 +189,14 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 		regex.compile("[^a-zA-Z0-9_]")
 		sanitized_var = regex.sub(sanitized_var, "", true)
 
-		code_lines.append("# Store the nearest detected object (null when nothing is in range)")
-		code_lines.append("%s = _prox_nearest" % sanitized_var)
+		# Logic Bricks variables can't hold a Node, so a String variable gets the
+		# object's name ("" when nothing is in range). set() also lets an untyped
+		# variable in the student's own script hold the node itself.
+		code_lines.append("# Store the nearest detected object (its name in a String variable)")
+		code_lines.append("if typeof(get(\"%s\")) == TYPE_STRING:" % sanitized_var)
+		code_lines.append("\tset(\"%s\", String(_prox_nearest.name) if _prox_nearest else \"\")" % sanitized_var)
+		code_lines.append("else:")
+		code_lines.append("\tset(\"%s\", _prox_nearest)" % sanitized_var)
 		code_lines.append("")
 
 	# Determine result based on detection mode
@@ -200,8 +207,7 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 			if target_group.is_empty():
 				code_lines.append("var _prox_result = false  # Cannot use 'all' mode without a target group")
 			else:
-				code_lines.append("var _prox_total = get_tree().get_nodes_in_group(\"%s\").size()" % _gd_string(str(target_group)))
-				code_lines.append("var _prox_result = _detected_objects.size() == _prox_total and _prox_total > 0")
+				code_lines.append("var _prox_result = _detected_objects.size() == _prox_eligible and _prox_eligible > 0")
 		"none":
 			code_lines.append("var _prox_result = _detected_objects.size() == 0")
 

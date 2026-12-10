@@ -14,6 +14,7 @@ const RELOAD_MENU_ITEM := "Reload Logic Bricks"
 const GLOBAL_VARS_PATH := "res://logic_bricks_global_vars.gd"
 const LEGACY_GLOBAL_VARS_PATH := "res://addons/logic_bricks/global_vars.gd"
 
+var addon_updater: Node
 var panel: Control
 var manager: LogicBrickManager
 var live_debugger: EditorDebuggerPlugin = null
@@ -29,6 +30,10 @@ var _editor_camera: Camera3D = null  # Cached from _forward_3d_gui_input each fr
 
 
 func _enter_tree() -> void:
+	addon_updater = preload("res://addons/logic_bricks/ui/addon_update_dialog.gd").new()
+	add_child(addon_updater)
+	addon_updater.setup(self)
+	add_tool_menu_item("Update Logic Bricks from ZIP…", show_update_dialog)
 	manager = LogicBrickManager.new()
 	manager.editor_interface = get_editor_interface()
 
@@ -66,6 +71,12 @@ func _enter_tree() -> void:
 	# Show the node that is already selected (e.g. after a reload).
 	_on_selection_changed.call_deferred()
 
+	# After an addon update, offer to update the scripts the old version made.
+	# Waits for the editor to finish starting so the dialog is not buried.
+	get_tree().create_timer(2.0).timeout.connect(func():
+		if is_instance_valid(panel):
+			panel._version_helper.check_after_update())
+
 	print("Logic Bricks Plugin: Enabled")
 
 
@@ -93,6 +104,9 @@ func _build() -> bool:
 
 
 func _exit_tree() -> void:
+	remove_tool_menu_item("Update Logic Bricks from ZIP…")
+	if is_instance_valid(addon_updater):
+		addon_updater.queue_free()
 	remove_tool_menu_item(RELOAD_MENU_ITEM)
 	var filesystem := get_editor_interface().get_resource_filesystem()
 	if filesystem.filesystem_changed.is_connected(_on_filesystem_changed):
@@ -239,6 +253,8 @@ func reload_plugin() -> void:
 
 ## True when an update left the plugin or panel with empty helper objects.
 func _is_stale() -> bool:
+	if not is_instance_valid(addon_updater):
+		return true
 	if get("_scene_node_names") == null:
 		return true
 	if panel == null:
@@ -257,6 +273,8 @@ func _is_stale() -> bool:
 
 ## Reloads if needed; returns true when a reload was started.
 func _reload_if_stale() -> bool:
+	if is_instance_valid(addon_updater) and addon_updater.installing:
+		return false
 	if not _is_stale():
 		return false
 	_notify("Logic Bricks was updated while the editor was open. Reloading the plugin.", false)
@@ -629,3 +647,7 @@ func _set_autoload_path(autoload_name: String, script_path: String) -> void:
 		print("Logic Bricks: Registered %s autoload" % autoload_name)
 	else:
 		print("Logic Bricks: Updated %s autoload path (was: %s)" % [autoload_name, existing.trim_prefix("*")])
+
+
+func show_update_dialog() -> void:
+	addon_updater.open()

@@ -106,23 +106,22 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 	var get_position := bool(properties.get("get_position", true))
 	var get_rotation := bool(properties.get("get_rotation", false))
 	var get_scale := bool(properties.get("get_scale", false))
-	var position_variable := _sanitize_identifier(str(properties.get("position_variable", "")))
-	var rotation_variable := _sanitize_identifier(str(properties.get("rotation_variable", "")))
-	var scale_variable := _sanitize_identifier(str(properties.get("scale_variable", "")))
+	var position_variable := str(properties.get("position_variable", "")).strip_edges()
+	var rotation_variable := str(properties.get("rotation_variable", "")).strip_edges()
+	var scale_variable := str(properties.get("scale_variable", "")).strip_edges()
 
 	var errors: Array[String] = []
 	if target_name.is_empty():
 		errors.append("Target Name is empty")
 	if not get_position and not get_rotation and not get_scale:
 		errors.append("no transform values are selected")
-	if get_position and position_variable.is_empty():
-		errors.append("Position is selected but Position Variable is empty")
-	if get_rotation and rotation_variable.is_empty():
-		errors.append("Rotation is selected but Rotation Variable is empty")
-	if get_scale and scale_variable.is_empty():
-		errors.append("Scale is selected but Scale Variable is empty")
+	for check in [[get_position, "Position Variable", position_variable], [get_rotation, "Rotation Variable", rotation_variable], [get_scale, "Scale Variable", scale_variable]]:
+		if check[0]:
+			var problem := _destination_identifier_problem(check[2])
+			if not problem.is_empty():
+				errors.append("%s %s" % [check[1], problem])
 	if not errors.is_empty():
-		return {"actuator_code": "push_warning(\"Get Transform: %s.\")" % ", ".join(errors)}
+		return {"actuator_code": "push_warning(\"Get Transform: %s.\")" % _gd_string(", ".join(errors))}
 
 	var label := _unique_label(chain_name)
 	var target_var := "_%s_target" % label
@@ -142,23 +141,20 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 	if target_mode == "group":
 		code_lines.append("var %s = get_tree().get_nodes_in_group(\"%s\")" % [candidates_var, safe_target])
 		code_lines.append("var %s := INF" % best_distance_var)
+		# The owner is read through an untyped local: a literal `self is Node2D`
+		# check fails to compile in a 3D script (and vice versa).
+		code_lines.append("var _%s_owner = self  # untyped on purpose" % label)
 		code_lines.append("for _candidate in %s:" % candidates_var)
-		code_lines.append("\tif self is Node2D and _candidate is Node2D:")
-		code_lines.append("\t\tvar _candidate_distance := global_position.distance_squared_to(_candidate.global_position)")
-		code_lines.append("\t\tif _candidate_distance < %s:" % best_distance_var)
-		code_lines.append("\t\t\t%s = _candidate_distance" % best_distance_var)
-		code_lines.append("\t\t\t%s = _candidate" % target_var)
-		code_lines.append("\telif self is Node3D and _candidate is Node3D:")
-		code_lines.append("\t\tvar _candidate_distance := global_position.distance_squared_to(_candidate.global_position)")
+		code_lines.append("\tif _candidate == self:")
+		code_lines.append("\t\tcontinue")
+		code_lines.append("\tif (_%s_owner is Node2D and _candidate is Node2D) or (_%s_owner is Node3D and _candidate is Node3D):" % [label, label])
+		code_lines.append("\t\tvar _candidate_distance: float = _%s_owner.global_position.distance_squared_to(_candidate.global_position)" % label)
 		code_lines.append("\t\tif _candidate_distance < %s:" % best_distance_var)
 		code_lines.append("\t\t\t%s = _candidate_distance" % best_distance_var)
 		code_lines.append("\t\t\t%s = _candidate" % target_var)
 	else:
-		code_lines.append("var _%s_scene_root := get_tree().current_scene" % label)
-		code_lines.append("if _%s_scene_root:" % label)
-		code_lines.append("\t%s = _%s_scene_root.find_child(\"%s\", true, false)" % [target_var, label, safe_target])
-		code_lines.append("if %s == null:" % target_var)
-		code_lines.append("\t%s = get_tree().root.find_child(\"%s\", true, false)" % [target_var, safe_target])
+		code_lines.append("%s = _lb_find_target(\"%s\")" % [target_var, safe_target])
+		_append_target_finder(member_vars)
 
 	code_lines.append("if %s is Node2D:" % target_var)
 	if get_position:

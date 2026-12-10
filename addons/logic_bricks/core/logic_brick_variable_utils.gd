@@ -6,6 +6,44 @@ const SUPPORTED_TYPES = ["bool", "int", "float", "String", "Vector2", "Vector3",
 const DEFAULT_LOCAL_NAME = "new_variable"
 const DEFAULT_GLOBAL_NAME = "new_global"
 
+## Words GDScript itself uses. A variable with one of these names makes the
+## generated script fail to load ("Expected variable name after var").
+const RESERVED_NAMES = [
+	"if", "elif", "else", "for", "while", "match", "when", "break", "continue", "pass",
+	"return", "class", "class_name", "extends", "is", "in", "as", "self", "super",
+	"signal", "func", "static", "const", "enum", "var", "breakpoint", "preload",
+	"await", "yield", "assert", "void", "true", "false", "null", "and", "or", "not",
+	"trait", "namespace", "abstract", "PI", "TAU", "INF", "NAN",
+	"bool", "int", "float", "String", "StringName", "Vector2", "Vector3", "Vector4",
+	"Color", "Array", "Dictionary", "Object", "Node", "Callable", "Signal",
+]
+
+
+## Why a variable name can't be used, or "" when it is fine. With base_class
+## (the node's class, e.g. "CharacterBody3D") it also catches names the node
+## already has, such as velocity, position or visible.
+static func name_problem(var_name: String, base_class: String = "") -> String:
+	var n := var_name.strip_edges()
+	if n.is_empty():
+		return "Give the variable a name."
+	if not n.is_valid_identifier():
+		return "'%s' can't be a variable name. Use letters, numbers and _, and don't start with a number." % n
+	if RESERVED_NAMES.has(n):
+		return "'%s' is a word GDScript uses itself. Pick another name, for example %s_value or my_%s." % [n, n, n]
+	if not base_class.is_empty() and ClassDB.class_exists(base_class):
+		# Only properties clash ("Member redefined"); a variable named like a
+		# method (show, hide) is allowed by GDScript.
+		if _class_has_property(base_class, n):
+			return "%s already has '%s'. Pick another name, for example my_%s." % [base_class, n, n]
+	return ""
+
+
+static func _class_has_property(base_class: String, prop_name: String) -> bool:
+	for prop in ClassDB.class_get_property_list(base_class):
+		if str(prop.get("name", "")) == prop_name:
+			return true
+	return false
+
 static func normalize_name_spaces(value: String) -> String:
 	return value.replace(" ", "_").replace("\t", "_")
 

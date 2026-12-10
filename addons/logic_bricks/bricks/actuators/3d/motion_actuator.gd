@@ -205,10 +205,7 @@ func _append_target_setup(code_lines: Array[String], member_vars: Array[String],
 	var name_expr = "\"%s\"" % _gd_string(target_node_name)
 	code_lines.append("# Motion Actuator target")
 	code_lines.append("var _motion_target_name_%s = %s" % [label, name_expr])
-	code_lines.append("if %s == null or %s.name != _motion_target_name_%s:" % [target_var, target_var, label])
-	code_lines.append("\t%s = find_child(_motion_target_name_%s, true, false)" % [target_var, label])
-	code_lines.append("\tif %s == null and get_tree().current_scene:" % target_var)
-	code_lines.append("\t\t%s = get_tree().current_scene.find_child(_motion_target_name_%s, true, false)" % [target_var, label])
+	code_lines.append("%s = _lb_find_target(_motion_target_name_%s)" % [target_var, label])
 	code_lines.append("if %s == null:" % target_var)
 	code_lines.append("\tpush_warning(\"Motion Actuator: could not find target node named '\" + str(_motion_target_name_%s) + \"'\")" % label)
 	code_lines.append("elif not (%s is Node3D):" % target_var)
@@ -272,7 +269,7 @@ func _generate_location_code(node: Node, chain_name: String) -> Dictionary:
 	if camera_relative:
 		if not camera_name.is_empty():
 			body_lines.append("# Camera-relative movement — finding camera node '%s'" % _gd_string(str(camera_name)))
-			body_lines.append("var _cam = get_tree().root.find_child(\"%s\", true, false)" % _gd_string(str(camera_name)))
+			body_lines.append("var _cam = _lb_find_target(\"%s\") as Node3D" % _gd_string(str(camera_name)))
 		else:
 			body_lines.append("# Camera-relative movement — using active viewport camera")
 			body_lines.append("var _cam = get_viewport().get_camera_3d()")

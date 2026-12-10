@@ -4,6 +4,7 @@ extends RefCounted
 const BrickGraphNode = preload("res://addons/logic_bricks/ui/brick_graph_node.gd")
 const BrickRegistry = preload("res://addons/logic_bricks/core/brick_registry.gd")
 const DocumentationHelper = preload("res://addons/logic_bricks/core/documentation_helper.gd")
+const MissingPackBrick = preload("res://addons/logic_bricks/core/missing_pack_brick.gd")
 
 var panel = null
 
@@ -127,6 +128,7 @@ func create_graph_node(brick_type: String, brick_class: String, position: Vector
 	})
 
 	apply_brick_visual_style(graph_node, brick_type)
+	add_pack_badge(graph_node, str(brick_class))
 	panel._create_brick_ui(graph_node, brick_instance)
 	apply_brick_connection_ports(graph_node, brick_type)
 	_add_controller_view_button(graph_node, brick_type, brick_instance)
@@ -148,6 +150,10 @@ func create_graph_node_from_data(node_data: Dictionary) -> GraphNode:
 
 	var brick_type = node_data["brick_type"]
 	var brick_class = node_data["brick_class"]
+	# A brick from a pack that is missing or disabled: keep it as a placeholder
+	# (same ports, wires and saved settings) instead of dropping it.
+	if BrickRegistry.is_pack_class(str(brick_class)) and BrickRegistry.get_script_path(str(brick_class)).is_empty():
+		return create_missing_pack_node(node_data)
 	var brick_instance = create_brick_instance(brick_class)
 	if not brick_instance:
 		return null
@@ -174,6 +180,7 @@ func create_graph_node_from_data(node_data: Dictionary) -> GraphNode:
 	})
 
 	apply_brick_visual_style(graph_node, brick_type)
+	add_pack_badge(graph_node, str(brick_class))
 	panel._create_brick_ui(graph_node, brick_instance)
 	apply_brick_connection_ports(graph_node, brick_type)
 	_add_controller_view_button(graph_node, brick_type, brick_instance)
@@ -183,6 +190,126 @@ func create_graph_node_from_data(node_data: Dictionary) -> GraphNode:
 	graph_node.dragged.connect(panel._on_brick_node_dragged.bind(graph_node))
 	panel.graph_edit.add_child(graph_node)
 	return graph_node
+
+
+## Small label in a pack brick's title bar: the pack's tag (or name). Core
+## bricks get none; menus look the same for both.
+func add_pack_badge(graph_node: GraphNode, brick_class: String) -> void:
+	if not BrickRegistry.is_pack_class(brick_class):
+		return
+	var info := BrickRegistry.get_brick_info(brick_class)
+	if not info.has("pack_id"):
+		return
+	var pack_name := str(info.get("pack_name", ""))
+	var author := str(info.get("pack_author", ""))
+	_add_badge(graph_node, str(info.get("pack_tag", pack_name)), "From: %s%s" % [pack_name, (" by " + author) if not author.is_empty() else ""])
+
+
+func _add_badge(graph_node: GraphNode, text: String, tooltip: String) -> void:
+	if text.is_empty():
+		return
+	var badge := PanelContainer.new()
+	badge.name = "PackBadge"
+	badge.tooltip_text = tooltip
+	badge.mouse_filter = Control.MOUSE_FILTER_PASS
+	badge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0, 0, 0, 0.28)
+	style.set_corner_radius_all(3)
+	style.content_margin_left = 5
+	style.content_margin_right = 5
+	style.content_margin_top = 0
+	style.content_margin_bottom = 0
+	badge.add_theme_stylebox_override("panel", style)
+	var label := Label.new()
+	label.text = text
+	label.add_theme_font_size_override("font_size", 10)
+	label.add_theme_color_override("font_color", panel._brick_header_text_color)
+	label.mouse_filter = Control.MOUSE_FILTER_PASS
+	badge.add_child(label)
+	graph_node.get_titlebar_hbox().add_child(badge)
+
+
+## Greyed-out stand-in for a brick whose pack is not installed or not enabled.
+## See core/missing_pack_brick.gd.
+func create_missing_pack_node(node_data: Dictionary) -> GraphNode:
+	var brick_type := str(node_data.get("brick_type", "actuator"))
+	var placeholder = MissingPackBrick.new()
+	placeholder.setup_missing(node_data)
+
+	var graph_node = BrickGraphNode.new()
+	graph_node.name = node_data["id"]
+	graph_node.position_offset = node_data["position"]
+	graph_node.title = placeholder.get_brick_name()
+	graph_node.set_meta("brick_data", {
+		"brick_type": brick_type,
+		"brick_class": str(node_data.get("brick_class", "")),
+		"brick_instance": placeholder,
+		"missing_pack": true,
+	})
+
+	apply_brick_visual_style(graph_node, brick_type)
+	_add_badge(graph_node, placeholder.pack_name(), "From: %s (not installed or not enabled)" % placeholder.pack_name())
+	panel._create_brick_ui(graph_node, placeholder)
+	apply_brick_connection_ports(graph_node, brick_type)
+	_add_missing_pack_ui(graph_node, placeholder)
+	add_brick_bottom_padding(graph_node)
+	apply_crisp_brick_fonts(graph_node)
+	setup_graph_node_context_menu(graph_node)
+	graph_node.dragged.connect(panel._on_brick_node_dragged.bind(graph_node))
+	# Greyed out. The name can't be edited: nothing about the brick changes
+	# until its pack is back.
+	graph_node.modulate = Color(1, 1, 1, 0.6)
+	var name_edit := graph_node.find_child("InstanceNameEdit", true, false) as LineEdit
+	if name_edit:
+		name_edit.editable = false
+	panel.graph_edit.add_child(graph_node)
+	return graph_node
+
+
+func _add_missing_pack_ui(graph_node: GraphNode, placeholder) -> void:
+	var box := VBoxContainer.new()
+	box.name = "MissingPackInfo"
+	var label := Label.new()
+	label.text = "From: %s" % placeholder.pack_name()
+	label.tooltip_text = "Not installed or not enabled. Its settings are kept.\nChains that use this brick are skipped by Apply Code."
+	label.mouse_filter = Control.MOUSE_FILTER_PASS
+	box.add_child(label)
+
+	# Installed but disabled: offer to enable it right here. Otherwise link to it.
+	var installed := _find_installed_pack(placeholder.pack_id())
+	if not installed.is_empty():
+		var enable_btn := Button.new()
+		enable_btn.text = "Enable %s" % placeholder.pack_name()
+		enable_btn.tooltip_text = "Turns on the %s plugin (Project Settings > Plugins)." % placeholder.pack_name()
+		enable_btn.pressed.connect(_enable_pack.bind(str(installed.get("folder_name", ""))))
+		box.add_child(enable_btn)
+	elif not placeholder.pack_url().is_empty():
+		var link := LinkButton.new()
+		link.text = "Get %s" % placeholder.pack_name()
+		link.tooltip_text = placeholder.pack_url()
+		link.pressed.connect(func(): OS.shell_open(placeholder.pack_url()))
+		box.add_child(link)
+	graph_node.add_child(box)
+
+
+func _find_installed_pack(pack_id: String) -> Dictionary:
+	for pack in BrickRegistry.scan_installed_packs():
+		if str(pack.get("id", "")) == pack_id:
+			return pack
+	return {}
+
+
+func _enable_pack(folder_name: String) -> void:
+	if folder_name.is_empty() or panel.editor_interface == null:
+		return
+	panel.editor_interface.set_plugin_enabled(folder_name, true)
+	# The pack announces itself when its plugin starts; reload the graph so the
+	# placeholders turn back into real bricks.
+	await panel.get_tree().process_frame
+	BrickRegistry.refresh()
+	if panel.current_node:
+		panel._clipboard_helper.reload_graph_deferred(panel.current_node)
 
 
 func create_brick_instance(brick_class: String):
@@ -204,29 +331,48 @@ func create_brick_instance(brick_class: String):
 	return brick_script.new()
 
 
-func setup_graph_node_context_menu(graph_node: GraphNode) -> void:
-	var popup_menu = PopupMenu.new()
-	popup_menu.add_item("Duplicate", 0)
-	popup_menu.add_item("View Documentation", 2)
-	popup_menu.about_to_popup.connect(func():
-		var index := popup_menu.get_item_index(3)
-		if index >= 0:
-			popup_menu.remove_item(index)
-		if not panel._get_selected_framed_bricks().is_empty():
-			popup_menu.add_item("Remove From Frame", 3)
-		popup_menu.reset_size()
+## One right-click menu shared by every brick. Each brick used to own its own
+## PopupMenu (a Window plus ~10 internal nodes), which made loading a graph slow.
+var _brick_context_menu: PopupMenu = null
+var _brick_context_target: GraphNode = null
+
+
+func _get_brick_context_menu() -> PopupMenu:
+	if _brick_context_menu != null and is_instance_valid(_brick_context_menu):
+		return _brick_context_menu
+	_brick_context_menu = PopupMenu.new()
+	_brick_context_menu.name = "BrickContextMenu"
+	_brick_context_menu.id_pressed.connect(func(id: int):
+		var target := _brick_context_target
+		if target != null and is_instance_valid(target):
+			panel._on_graph_node_context_menu(id, target)
 	)
-	popup_menu.add_separator()
-	popup_menu.add_item("Delete", 1)
-	panel._apply_popup_menu_size(popup_menu)
-	popup_menu.id_pressed.connect(panel._on_graph_node_context_menu.bind(graph_node))
-	graph_node.add_child(popup_menu)
+	panel.add_child(_brick_context_menu)
+	return _brick_context_menu
+
+
+func setup_graph_node_context_menu(graph_node: GraphNode) -> void:
 	graph_node.gui_input.connect(func(event: InputEvent):
 		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT and event.pressed:
 			graph_node.accept_event()
-			popup_menu.position = graph_node.get_screen_position() + event.position
-			popup_menu.popup()
+			_show_brick_context_menu(graph_node, graph_node.get_screen_position() + event.position)
 	)
+
+
+func _show_brick_context_menu(graph_node: GraphNode, screen_position: Vector2) -> void:
+	var popup_menu := _get_brick_context_menu()
+	_brick_context_target = graph_node
+	popup_menu.clear()
+	popup_menu.add_item("Duplicate", 0)
+	popup_menu.add_item("View Documentation", 2)
+	popup_menu.add_separator()
+	popup_menu.add_item("Delete", 1)
+	if not panel._get_selected_framed_bricks().is_empty():
+		popup_menu.add_item("Remove From Frame", 3)
+	panel._apply_popup_menu_size(popup_menu)
+	popup_menu.reset_size()
+	popup_menu.position = screen_position
+	popup_menu.popup()
 
 
 func on_graph_node_context_menu(id: int, graph_node: GraphNode) -> void:

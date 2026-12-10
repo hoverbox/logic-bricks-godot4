@@ -4,7 +4,7 @@ extends "res://addons/logic_bricks/core/logic_brick.gd"
 
 ## Collision Actuator - Modify collision properties at runtime
 ## Can enable/disable CollisionShape3D nodes, set collision layer/mask bits,
-## and toggle Area3D monitoring. Target node is found by name via find_child().
+## and toggle Area3D monitoring. Target node is found by name via _lb_find_target().
 
 
 # Maps enum index -> internal action key.
@@ -27,7 +27,7 @@ func _init() -> void:
 
 func _initialize_properties() -> void:
 	properties = {
-		# Name of the target node (Area3D or CollisionShape3D) to look up via find_child()
+		# Name of the target node (Area3D or CollisionShape3D), own children first
 		"target_node_name": "",
 		# Stored as an int index matching ACTION_KEYS / hint_string order.
 		"action": 0,
@@ -100,13 +100,9 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 		_:
 			expected_type = "CollisionObject3D or SoftBody3D"
 
-	# Resolve the target node at runtime via find_child()
+	# Resolve the target node at runtime (own children first, see _lb_find_target)
 	var quoted_name = "\"%s\"" % _gd_string(str(target_node_name))
-	code_lines.append("var %s = find_child(%s, true, false)" % [temp_var, quoted_name])
-	code_lines.append("if %s == null and get_tree().current_scene:" % temp_var)
-	code_lines.append("\t%s = get_tree().current_scene.find_child(%s, true, false)" % [temp_var, quoted_name])
-	code_lines.append("if %s == null:" % temp_var)
-	code_lines.append("\t%s = get_tree().root.find_child(%s, true, false)" % [temp_var, quoted_name])
+	code_lines.append("var %s = _lb_find_target(%s)" % [temp_var, quoted_name])
 	code_lines.append("if %s == null:" % temp_var)
 	code_lines.append("\tpush_warning(\"CollisionActuator: could not find node named '%s' under '\" + name + \"' (expected %s)\")" % [_gd_string(str(target_node_name)), _gd_string(str(expected_type))])
 	code_lines.append("else:")
@@ -114,19 +110,22 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 	match action:
 		"disable_shape":
 			code_lines.append("\tif %s is CollisionShape3D or %s is CollisionShape2D:" % [temp_var, temp_var])
-			code_lines.append("\t\t%s.disabled = true" % temp_var)
+			code_lines.append("\t\t%s.set_deferred(\"disabled\", true)" % temp_var)
 			code_lines.append("\telse:")
 			code_lines.append('\t\tpush_warning("CollisionActuator: disable_shape target is not a CollisionShape: " + str(%s))' % temp_var)
 
 		"enable_shape":
 			code_lines.append("\tif %s is CollisionShape3D or %s is CollisionShape2D:" % [temp_var, temp_var])
-			code_lines.append("\t\t%s.disabled = false" % temp_var)
+			code_lines.append("\t\t%s.set_deferred(\"disabled\", false)" % temp_var)
 			code_lines.append("\telse:")
 			code_lines.append('\t\tpush_warning("CollisionActuator: enable_shape target is not a CollisionShape: " + str(%s))' % temp_var)
 
 		"set_layer_bit":
 			code_lines.append("\tif %s is CollisionObject3D or %s is CollisionObject2D or %s is SoftBody3D:" % [temp_var, temp_var, temp_var])
-			code_lines.append("\t\t%s.set_collision_layer_value(%s, %s)" % [temp_var, layer_value, str(bit_enabled).to_lower()])
+			code_lines.append("\t\tif int(%s) < 1 or int(%s) > 32:" % [layer_value, layer_value])
+			code_lines.append("\t\t\tpush_warning(\"CollisionActuator: layer number must be 1 to 32 (got \" + str(%s) + \")\")" % layer_value)
+			code_lines.append("\t\telse:")
+			code_lines.append("\t\t\t%s.set_collision_layer_value(int(%s), %s)" % [temp_var, layer_value, str(bit_enabled).to_lower()])
 			code_lines.append("\telse:")
 			code_lines.append('\t\tpush_warning("CollisionActuator: set_layer_bit target does not support collision layer/mask: " + str(%s))' % temp_var)
 
@@ -134,21 +133,24 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 			# Reminder: for an Area3D to detect a CharacterBody3D without the player
 			# having its own Area3D, the Area3D's MASK must include the player's LAYER.
 			code_lines.append("\tif %s is CollisionObject3D or %s is CollisionObject2D or %s is SoftBody3D:" % [temp_var, temp_var, temp_var])
-			code_lines.append("\t\t%s.set_collision_mask_value(%s, %s)" % [temp_var, layer_value, str(bit_enabled).to_lower()])
+			code_lines.append("\t\tif int(%s) < 1 or int(%s) > 32:" % [layer_value, layer_value])
+			code_lines.append("\t\t\tpush_warning(\"CollisionActuator: layer number must be 1 to 32 (got \" + str(%s) + \")\")" % layer_value)
+			code_lines.append("\t\telse:")
+			code_lines.append("\t\t\t%s.set_collision_mask_value(int(%s), %s)" % [temp_var, layer_value, str(bit_enabled).to_lower()])
 			code_lines.append("\telse:")
 			code_lines.append('\t\tpush_warning("CollisionActuator: set_mask_bit target does not support collision layer/mask: " + str(%s))' % temp_var)
 
 		"enable_monitoring":
 			code_lines.append("\tif %s is Area3D or %s is Area2D:" % [temp_var, temp_var])
-			code_lines.append("\t\t%s.monitoring = true" % temp_var)
-			code_lines.append("\t\t%s.monitorable = true" % temp_var)
+			code_lines.append("\t\t%s.set_deferred(\"monitoring\", true)" % temp_var)
+			code_lines.append("\t\t%s.set_deferred(\"monitorable\", true)" % temp_var)
 			code_lines.append("\telse:")
 			code_lines.append('\t\tpush_warning("CollisionActuator: enable_monitoring target is not an Area: " + str(%s))' % temp_var)
 
 		"disable_monitoring":
 			code_lines.append("\tif %s is Area3D or %s is Area2D:" % [temp_var, temp_var])
-			code_lines.append("\t\t%s.monitoring = false" % temp_var)
-			code_lines.append("\t\t%s.monitorable = false" % temp_var)
+			code_lines.append("\t\t%s.set_deferred(\"monitoring\", false)" % temp_var)
+			code_lines.append("\t\t%s.set_deferred(\"monitorable\", false)" % temp_var)
 			code_lines.append("\telse:")
 			code_lines.append('\t\tpush_warning("CollisionActuator: disable_monitoring target is not an Area: " + str(%s))' % temp_var)
 

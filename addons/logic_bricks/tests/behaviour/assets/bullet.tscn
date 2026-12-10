@@ -1,0 +1,9 @@
+[gd_scene format=3 uid="uid://s6vyqlklsea1"]
+
+[sub_resource type="BoxMesh" id="1"]
+size = Vector3(0.2, 0.2, 0.2)
+
+[node name="Bullet" type="Node3D" unique_id=870399027 groups=["bullets"]]
+
+[node name="MeshInstance3D" type="MeshInstance3D" parent="." unique_id=646504617]
+mesh = SubResource("1")

@@ -1,0 +1,6 @@
+[gd_scene format=3 uid="uid://dseccxgsuwak"]
+
+[ext_resource type="Script" uid="uid://dobkemu540d7v" path="res://addons/logic_bricks/tests/behaviour/lb_bt_runner.gd" id="1"]
+
+[node name="LBRunner" type="Node" unique_id=241411087]
+script = ExtResource("1")

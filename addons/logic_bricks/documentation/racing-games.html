@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta content="width=device-width,initial-scale=1" name="viewport"/>
+<meta content="Karts you can drive, drifting and mini-turbos, laps and checkpoints, race positions, AI drivers and items: building a kart racer with Logic Bricks." name="description"/>
+<title>
+   Building a Racing Game | Logic Bricks Documentation
+  </title>
+<link href="https://brithe3dguy.com/logic-bricks/docs/racing-games.html" rel="canonical"/>
+<link href="assets/css/site.css" rel="stylesheet"/>
+<link href="assets/images/favicon.svg" rel="icon" type="image/svg+xml"/>
+<meta content="#0A0A0F" name="theme-color"/>
+<meta content="website" property="og:type"/>
+<meta content="Building a Racing Game | Bri The 3D Guy" property="og:title"/>
+<meta content="Official Logic Bricks documentation for Godot 4." property="og:description"/>
+<meta content="https://brithe3dguy.com/logic-bricks/docs/racing-games.html" property="og:url"/>
+<meta content="https://brithe3dguy.com/images/bricks_thumb.png" property="og:image"/>
+</head>
+<body class="general" data-page="racing-games.html">
+<div data-site-header="">
+</div>
+<div class="layout">
+<aside data-site-sidebar="">
+</aside>
+<main class="content">
+<nav aria-label="Breadcrumb" class="breadcrumb">
+<a href="index.html">Home</a>
+<span aria-hidden="true">›</span>
+<span aria-current="page">Building a Racing Game</span>
+</nav>
+<section class="hero">
+<div aria-hidden="true" class="hero-category-mark">Logic Bricks Manual</div>
+<h1>Building a Racing Game</h1>
+<p class="lead">A kart you can drive, drifting and mini-turbos, laps and checkpoints, race positions, AI drivers and items: a kart racer, one chain at a time. Nothing on this page is only for racing: every brick works in other kinds of games too.</p>
+<div aria-label="Page information" class="page-reading-meta">
+<span>◷ 10 min read</span>
+<span>Logic Bricks 3.15</span>
+</div>
+</section>
+
+<div class="callout tip">
+<strong>Where the bricks are</strong>
+Vehicle Physics: <strong>Actions › Physics</strong>. Status Effect: <strong>Actions › Game Feel</strong> and <strong>Triggers › Logic</strong>. Timer: <strong>Actions › Game</strong> and <strong>Triggers › Timing</strong>. Rank: <strong>Actions › Logic</strong>. Checkpoint: <strong>Triggers › Detection</strong>. The rest are options on bricks you already know.
+</div>
+
+<section>
+<h2 id="driving">1. A kart you can drive</h2>
+<pre><code>Kart (CharacterBody3D, groups: racers, player)
+├── CollisionShape3D   a box, a little above the ground
+├── Body               the kart mesh, its front pointing -Z
+│   ├── SparkL         optional CPUParticles3D at the back wheels
+│   └── SparkR
+├── FrontMarker        Marker3D in front (for items)
+└── BackMarker         Marker3D behind</code></pre>
+<pre><code>Always → Gate → Vehicle Physics
+    Align to Ground Node: Body, Drift Action: drift, Can Drive: can_drive
+    Store Speed In: speed, Store Drifting In: drifting, Store Charge In: charge</code></pre>
+<ul>
+<li><strong>Only the mesh tilts.</strong> The physics body only turns left and right, so it never tips over. The Align to Ground Node (the mesh) tilts to match ramps and terrain while Align To Ground is on, leans into drifts and spins when stunned, the same idea as Lock-On.</li>
+<li><strong>Coast Friction</strong> sets how quickly the kart rolls to a stop when no pedal is pressed. Raise it (15-20) if the kart drifts on too far after you let go of the gas.</li>
+<li>Don't add Character Physics to a kart: Vehicle Physics moves the body itself.</li>
+<li>The controls default to the arrow keys. Make your own Input Map actions for gamepads.</li>
+<li>Show the speed with <code>Text (Variable: speed, Format: Whole Number)</code>.</li>
+</ul>
+</section>
+
+<section>
+<h2 id="drifting">2. Drifting and mini-turbos</h2>
+<p>Set <strong>Drift Action</strong>. Pressing it hops; steering while it's held starts a drift. Steering into the drift turns tighter, steering out turns wider. The longer the drift, the higher the charge (1, 2, 3). Let go with a charge and the kart gets a <strong>Speed Up</strong> status effect: longer for higher levels. React with the bricks you know:</p>
+<pre><code>Compare Variable (drifting == true)   → Gate → 2D Audio (tyres, Ignore If Playing)
+Compare Variable (charge &gt;= 2)        → Gate → Object Flash (orange)
+Status Effect (Speed Up, Started)     → Gate → 3D Audio (whoosh) + Screen Shake (preset: Boost)</code></pre>
+<p>Put particle nodes in <strong>Spark Nodes</strong> and they emit while the drift is charged, blue, then orange, then purple.</p>
+</section>
+
+<section>
+<h2 id="countdown">3. 3, 2, 1, Go</h2>
+<p>The <a href="#timer-common">Timer</a> can be started by anything: the scene starting, a button, a door, a signal. Here it starts with the scene (Delay 0 fires once):</p>
+<pre><code>Manager: Delay (0)                                → Gate → Timer (start, Start Countdown, 3)
+HUD:     Timer (start, Each Second, Store In: count, Timer Node: Manager) → Gate → Text (count)
+Manager: Timer (start, Finished)                  → Gate → Modify Variable (can_drive = true)  ← a global variable
+                                                         + Text (Static: GO!)</code></pre>
+<p>Every kart's Vehicle Physics has <strong>Can Drive: can_drive</strong>, so nobody moves until Go. Character Physics has the same option (<strong>Can Move</strong>) for cutscenes and menus.</p>
+</section>
+
+<section>
+<h2 id="boosts-and-surfaces">4. Boost pads, grass and dirt</h2>
+<pre><code>Kart:  Collision (group: boost_pads) → Gate → Status Effect (Speed Up, 1.5 s, Strength 0.5)
+Kart:  Surface Check (On Floor, Floor Group: grass, Speed Multiplier: 0.5) → Gate → dust on
+Kart:  Surface Check (On Floor, Floor Group: dirt, Grip Multiplier: 0.3)   → Gate → ...</code></pre>
+<ul>
+<li>Status Effects: <strong>Speed Up</strong>, <strong>Slow Down</strong>, <strong>Stunned</strong> (no control, a vehicle's mesh spins, ends Speed Up) and <strong>Invincible</strong> (Slow Down and Stunned can't be applied). Character Physics reacts to them too: speed boots, a freeze spell, getting knocked out.</li>
+<li>Surface Check: put grass and dirt StaticBody3Ds in groups. The chain still needs an action, for example dust.</li>
+</ul>
+</section>
+
+<section>
+<h2 id="camera">5. The camera</h2>
+<pre><code>Camera3D: Always → Gate → Smooth Follow Camera
+    Follow Target: Kart, Follow Rot Y, Rotation Source: Kart
+    Racing: Speed FOV 15, Look Behind Action: look_back</code></pre>
+<p><strong>Speed FOV</strong> widens the view at top speed. <strong>Look Behind</strong> swings the camera to the front while the button is held. Both are also on the 3rd Person Camera.</p>
+</section>
+
+<section>
+<h2 id="laps">6. Laps and checkpoints</h2>
+<pre><code>Level
+├── Checkpoints          the children, in order
+│   ├── StartLine        Area3D across the road (the start/finish line)
+│   ├── CP1              Area3D
+│   ├── CP2
+│   └── CP3
+└── RacingLine           Path3D around the track (for AI)</code></pre>
+<pre><code>Every kart: Checkpoint (Lap Complete, Laps: 3, Store Lap In: lap, Store Lap Time In: lap_time)
+                → Gate → 3D Audio (ding)
+Player:     Checkpoint (Finished, Laps: 3) → Gate → Visibility (results)
+Player:     Checkpoint (Wrong Way)         → Gate → Visibility (WRONG WAY)
+Player:     Checkpoint (New Record)        → Gate → Save / Load (Save, Scope: Best Times)</code></pre>
+<ul>
+<li>Start just behind the start line. Crossing it at the start doesn't count; crossing it after every checkpoint completes a lap.</li>
+<li>The timer starts when the kart first moves (<strong>Start Timer: When It Moves</strong>), so the countdown isn't counted.</li>
+<li>Fell off the track? <code>Collision (group: kill_zone) → Teleport (Mode: Last Checkpoint)</code> puts the kart back on its last checkpoint, facing along the track.</li>
+<li>The same trigger works for time trials, rings to fly through and parkour courses.</li>
+</ul>
+</section>
+
+<section>
+<h2 id="hud">7. Position and times on the HUD</h2>
+<pre><code>Player: Always → Gate → Rank (Group: racers, Rank By: Checkpoint Progress)
+    Store Place Text In: place_text   ("1st")
+    Store Total Text In: of_text      ("of 8")
+HUD:    Always → Gate → Text (Variable: lap_time, Format: Time)   → 01:23.456
+HUD:    Always → Gate → Text (Variable: place, Format: Ordinal)   → 2nd</code></pre>
+<p>Every racer needs a Checkpoint trigger, so Rank knows how far along it is. Rank also ranks by any number variable: a scoreboard by <code>score</code>, or fastest time first with Highest First off. Make the variables global so UI Builder labels can show them.</p>
+</section>
+
+<section>
+<h2 id="ai">8. AI drivers</h2>
+<pre><code>AI kart: Always → Gate → Vehicle Physics   (the same as the player)
+AI kart: Always → Gate → Path Follow
+    Path Source: Path3D, Drive Vehicle Physics: on, Path Node: RacingLine
+    Lane Offset: 1.5, Rubber-Banding: on</code></pre>
+<p>With <strong>Drive Vehicle Physics</strong>, Path Follow steers and presses the gas instead of moving the node, so AI karts drive by exactly the same rules as the player, including Speed Up, Stunned and grass. Give each AI kart a different Lane Offset. Rubber-Banding makes karts behind the player a little faster.</p>
+</section>
+
+<section>
+<h2 id="items">9. Item boxes and items</h2>
+<p>Each kart holds one item: an Array variable <code>item</code>. The box is the <a href="actuators-3d.html#inventory-3d">Inventory</a> action's <strong>Give Random Item</strong>; the items are <a href="actuators-3d.html#edit-object-3d">Edit Object</a>'s Add Object.</p>
+<pre><code>Kart:  Rank (racers, Checkpoint Progress, Store Place In: place)
+Kart:  Collision (group: item_boxes) → Gate → Inventory (item, Give Random Item, Slots: 1,
+           Only If Empty, Odds Variable: place)
+               Banana    Chance 4   If 1 to 3
+               Shell     Chance 3
+               Mushroom  Chance 4   If 4 to 8
+Box:   Collision (group: racers) → Gate → Visibility (hide) ... Delay → Visibility (show)
+
+Kart:  Input (use_item) + Inventory (item, Has Item: Banana)
+           → Gate → Edit Object (Add Object: banana.tscn, Placement: Behind,
+                                 Projectile on, Speed 0, Hit Group: racers, Hit Signal: hit)
+                  + Inventory (Remove Item: Banana)
+Kart:  Input (use_item) + Inventory (item, Has Item: Shell)
+           → Gate → Edit Object (Add Object: shell.tscn, Placement: In Front,
+                                 Projectile on, Speed 30, Aim: Lock-On Target, Homing,
+                                 Bounces 3, Follow Ground, Hit Group: racers, Hit Signal: hit)
+                  + Inventory (Remove Item: Shell)
+Every kart:  Signal Receive (hit) → Gate → Status Effect (Stunned, 1.2 s)</code></pre>
+<ul>
+<li>The If / to ranges give racers further back better items. The same table makes loot chests (Odds Variable: level) and enemy drops.</li>
+<li>A projectile with Speed 0 stays where it was dropped but still hits: a banana, a mine, a spike trap.</li>
+<li>The racer that's hit decides what happens, so Invincible karts shrug it off.</li>
+<li>Engine sound: <code>Always → 3D Audio (engine.ogg, Loop, Ignore If Playing, Pitch Variable: speed, Variable Max: 20)</code>.</li>
+</ul>
+</section>
+
+<section>
+<h2 id="brick-reference">Bricks on this page</h2>
+
+<h3 id="vehicle-physics-3d">Vehicle Physics (Action, Physics)</h3>
+<p>Drives a CharacterBody3D like a kart: Can Drive, controls, Max Speed, Acceleration, Brake, Coast Friction, Reverse Speed, Turn Rate, Grip, Gravity, Forward Axis; drifting with a hop, charge levels and a mini-turbo (Speed Up); Align To Ground (Align to Ground Node tilt), drift lean and Spark Nodes; Store Speed / Drifting / Charge In. Runs through <code>runtime/kart.gd</code>. <a href="actuators-3d.html#vehicle-physics-3d">Full reference →</a></p>
+
+<h3 id="status-effect-common">Status Effect (Action, Game Feel)</h3>
+<p>Apply, Remove or Clear All: Speed Up, Slow Down, Stunned or Invincible, with Duration and Strength. If Already Active: Refresh or Replace. Target: Self, Last Collided, Last Signal Sender or Lock-On Target. Character Physics and Vehicle Physics react by themselves. <a href="actuators-3d.html#status-effect-3d">Full reference →</a></p>
+
+<h3 id="status-effect-trigger-common">Status Effect (Trigger, Logic)</h3>
+<p>Active, Not Active, Started (once) or Ended (once) for one effect. Store Time Left In. <a href="sensors-3d.html#status-effect-common">Full reference →</a></p>
+
+<h3 id="timer-common">Timer (Action, Game)</h3>
+<p>Start Countdown, Start Stopwatch, Pause, Resume, Stop, Add Time (negative takes time away) and Lap, for a named timer. Store Time / Whole Seconds / Best Lap In keep updating every frame. Countdowns, level timers, fuses, speedrun clocks. <a href="actuators-3d.html#timer-3d">Full reference →</a></p>
+
+<h3 id="timer-trigger-common">Timer (Trigger, Timing)</h3>
+<p>Each Second (3, 2, 1...), Finished, Running, Started, Lap and New Best Lap. Timer Node reads a timer on another node. <a href="sensors-3d.html#timer-common">Full reference →</a></p>
+
+<h3 id="checkpoint-3d">Checkpoint (Trigger, Detection)</h3>
+<p>Passed, Lap Complete, Finished (after Laps), Wrong Way, New Best Lap and New Record, for checkpoints that are the children of one node, in order. Stores the checkpoint number, lap, lap time, best lap, total time and record. <a href="sensors-3d.html#checkpoint-3d">Full reference →</a></p>
+
+<h3 id="rank-common">Rank (Action, Logic)</h3>
+<p>This node's place in a group, by Checkpoint Progress or by a number variable (Highest First on or off). Stores 1, "1st", "of 8" and the group size. <a href="actuators-3d.html#rank-3d">Full reference →</a></p>
+
+<h3 id="other-options">New options on other bricks</h3>
+<ul>
+<li><b>Character Physics</b>: Can Move; reacts to Status Effects.</li>
+<li><b>Edit Object › Add Object</b>: Placement (Spawn Point, In Front, Behind) and Projectile (Speed, Aim, Homing, Bounces, Follow Ground, Hit Group, Hit Signal, End On Hit).</li>
+<li><b>Inventory</b>: Give Random Item (weighted table with If / to ranges, Odds Variable, Only If Empty).</li>
+<li><b>Path Follow</b>: Drive Vehicle Physics (Path3D), with Lane Offset and Rubber-Banding.</li>
+<li><b>Surface Check</b>: Floor Group, Speed Multiplier, Grip Multiplier.</li>
+<li><b>Smooth Follow Camera</b> and <b>3rd Person Camera</b>: Speed FOV and Look Behind.</li>
+<li><b>Teleport</b>: Last Checkpoint. <b>Text</b>: Format (Time, Ordinal, Whole Number). <b>Save / Load</b>: Best Times. <b>3D Audio</b>: Pitch From Variable. <b>Screen Shake</b>: Boost preset.</li>
+</ul>
+</section>
+
+<section class="related-topics">
+<span class="section-kicker">Keep learning</span>
+<h2>Related topics</h2>
+<div class="related-topic-grid">
+<a class="related-topic-card" href="adventure-games.html"><strong>Building an Adventure Game</strong><span>Lock-On, signals and save games, used by items and best times.</span></a>
+<a class="related-topic-card" href="actuators-3d.html"><strong>3D Actions</strong><span>The full action reference.</span></a>
+<a class="related-topic-card" href="sensors-3d.html"><strong>3D Triggers</strong><span>The full trigger reference.</span></a>
+</div>
+</section>
+<div class="page-nav">
+<a class="page-nav-card previous" href="adventure-games.html"><span class="page-nav-label">← Previous</span><strong>Building an Adventure Game</strong></a>
+<a class="page-nav-card next" href="sensors-3d.html"><span class="page-nav-label">Next →</span><strong>3D Triggers</strong></a>
+</div>
+</main>
+<aside aria-label="On this page" class="page-toc">
+<div class="toc-box">
+<h3>On this page</h3>
+<ul>
+<li><a data-toc-target="driving" href="#driving">A kart you can drive</a></li>
+<li><a data-toc-target="drifting" href="#drifting">Drifting</a></li>
+<li><a data-toc-target="countdown" href="#countdown">3, 2, 1, Go</a></li>
+<li><a data-toc-target="boosts-and-surfaces" href="#boosts-and-surfaces">Boosts and surfaces</a></li>
+<li><a data-toc-target="camera" href="#camera">The camera</a></li>
+<li><a data-toc-target="laps" href="#laps">Laps and checkpoints</a></li>
+<li><a data-toc-target="hud" href="#hud">The HUD</a></li>
+<li><a data-toc-target="ai" href="#ai">AI drivers</a></li>
+<li><a data-toc-target="items" href="#items">Items</a></li>
+<li><a data-toc-target="brick-reference" href="#brick-reference">Bricks on this page</a></li>
+</ul>
+</div>
+</aside>
+</div>
+<div data-site-footer="">
+</div>
+<div data-shortcut-dialog="">
+</div>
+<script src="assets/js/site-shell.js">
+</script>
+<script src="assets/js/site.js">
+</script>
+<button aria-label="Back to top" class="back-to-top" title="Back to top" type="button">
+   ↑
+  </button>
+</body>
+</html>

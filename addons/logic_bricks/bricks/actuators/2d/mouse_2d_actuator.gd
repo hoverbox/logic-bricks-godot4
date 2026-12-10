@@ -43,7 +43,8 @@ func _initialize_properties() -> void:
 		"mouse_turn_speed": "0.0",
 		"mouse_arrival_distance": "4.0",
 		"mouse_facing_axis": "+x",
-		"click_button": "left"
+		"click_button": "left",
+		"ignore_ui": true
 	}
 
 func get_property_definitions() -> Array:
@@ -52,8 +53,8 @@ func get_property_definitions() -> Array:
 		{"name":"cursor_visible","type":TYPE_BOOL,"default":false},
 		{"name":"use_x_axis","type":TYPE_BOOL,"default":true},
 		{"name":"use_y_axis","type":TYPE_BOOL,"default":false},
-		{"name":"x_target","type":TYPE_STRING,"default":"self","node_reference":true,"node_picker_scope":"scene","accepted_node_types":["Node2D"]},
-		{"name":"y_target","type":TYPE_STRING,"default":"self","node_reference":true,"node_picker_scope":"scene","accepted_node_types":["Node2D"]},
+		{"name":"x_target","type":TYPE_STRING,"default":"self","node_reference":true,"node_picker_scope":"children","accepted_node_types":["Node2D"]},
+		{"name":"y_target","type":TYPE_STRING,"default":"self","node_reference":true,"node_picker_scope":"children","accepted_node_types":["Node2D"]},
 		{"name":"x_sensitivity","type":TYPE_FLOAT,"default":0.1},
 		{"name":"y_sensitivity","type":TYPE_FLOAT,"default":0.1},
 		{"name":"x_invert","type":TYPE_BOOL,"default":false},
@@ -72,6 +73,7 @@ func get_property_definitions() -> Array:
 		{"name":"mouse_arrival_distance","type":TYPE_STRING,"default":"4.0"},
 		{"name":"mouse_facing_axis","type":TYPE_STRING,"hint":PROPERTY_HINT_ENUM,"hint_string":"+X,-X,+Y,-Y","default":"+x"},
 		{"name":"click_button","type":TYPE_STRING,"hint":PROPERTY_HINT_ENUM,"hint_string":"Left,Right,Middle","default":"left"},
+		{"name":"ignore_ui","type":TYPE_BOOL,"default":true},
 	]
 
 func get_tooltip_definitions() -> Dictionary:
@@ -84,6 +86,7 @@ func get_tooltip_definitions() -> Dictionary:
 		"mouse_turn_speed": "Rotation speed toward the mouse. Use 0 to face it instantly.",
 		"mouse_arrival_distance": "Distance from the cursor where movement stops.",
 		"click_button": "Mouse button used by Move To Mouse Click.",
+		"ignore_ui": "Clicks on UI (buttons, panels, inventory slots, dialog boxes) don't make the character walk.\nAn invisible layout node covering most of the screen (like a UI scene's full-screen root Control) doesn't count as UI.",
 	}
 
 ## Which of this brick's fields the editor shows for its current settings:
@@ -113,7 +116,7 @@ func get_field_visibility_rules(context_node: Node) -> Dictionary:
 					shown[child] = (mode in ["look_towards", "move_towards_cursor", "move_to_mouse_click"])
 				"mouse_velocity", "mouse_acceleration", "mouse_arrival_distance":
 					shown[child] = (mode in ["move_towards_cursor", "move_to_mouse_click"])
-				"click_button":
+				"click_button", "ignore_ui":
 					shown[child] = (mode == "move_to_mouse_click")
 	return shown
 
@@ -166,7 +169,10 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 			var click_has_var = "_mouse_2d_click_has_target_%s" % label
 			var click_pressed_var = "_mouse_2d_click_pressed_%s" % label
 			code_lines.append("var _mouse_click_now = Input.is_mouse_button_pressed(%s)" % _mouse_button_code(click_button))
-			code_lines.append("if _mouse_click_now and not %s:" % click_pressed_var)
+			if bool(properties.get("ignore_ui", true)):
+				code_lines.append("if _mouse_click_now and not %s and not LBPointClick.mouse_over_ui(get_viewport()):" % click_pressed_var)
+			else:
+				code_lines.append("if _mouse_click_now and not %s:" % click_pressed_var)
 			code_lines.append("\t%s = _logic_bricks_get_global_mouse_position_2d()" % click_pos_var)
 			code_lines.append("\t%s = true" % click_has_var)
 			code_lines.append("%s = _mouse_click_now" % click_pressed_var)
@@ -186,6 +192,8 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 			"var _mouse_2d_click_has_target_%s: bool = false" % label,
 			"var _mouse_2d_click_pressed_%s: bool = false" % label,
 		]
+		if bool(properties.get("ignore_ui", true)):
+			result["member_vars"].append("const LBPointClick = preload(\"res://addons/logic_bricks/runtime/point_click.gd\")")
 	return result
 
 ## Reads the axis's number fields (<axis>_sensitivity, _threshold, _min_degrees,
@@ -202,11 +210,7 @@ func _generate_mouse_look_axis_code(axis_name: String, target_name: String, inve
 	var indent = ""
 	var delta_prop = "x" if axis_name == "x" else "y"
 	if target_name != "self" and not target_name.strip_edges().is_empty():
-		lines.append("var _%s_target = get_node_or_null(\"%s\")" % [axis_name, _gd_string(target_name)])
-		lines.append("if _%s_target == null and get_tree().current_scene:" % axis_name)
-		lines.append("\t_%s_target = get_tree().current_scene.find_child(\"%s\", true, false)" % [axis_name, _gd_string(target_name)])
-		lines.append("if _%s_target == null:" % axis_name)
-		lines.append("\t_%s_target = get_tree().root.find_child(\"%s\", true, false)" % [axis_name, _gd_string(target_name)])
+		lines.append("var _%s_target = _lb_find_target(\"%s\")" % [axis_name, _gd_string(target_name)])
 		lines.append("if _%s_target and _%s_target is Node2D:" % [axis_name, axis_name])
 		indent = "\t"
 	else:
@@ -242,11 +246,7 @@ func _generate_mouse_target_ref(target_name: String) -> String:
 	if target_name == "self" or target_name.strip_edges().is_empty():
 		lines.append("var _mouse_node = self")
 	else:
-		lines.append("var _mouse_node = get_node_or_null(\"%s\")" % _gd_string(target_name))
-		lines.append("if _mouse_node == null and get_tree().current_scene:")
-		lines.append("\t_mouse_node = get_tree().current_scene.find_child(\"%s\", true, false)" % _gd_string(target_name))
-		lines.append("if _mouse_node == null:")
-		lines.append("\t_mouse_node = get_tree().root.find_child(\"%s\", true, false)" % _gd_string(target_name))
+		lines.append("var _mouse_node = _lb_find_target(\"%s\")" % _gd_string(target_name))
 	lines.append("if _mouse_node and _mouse_node is Node2D:")
 	return "\n".join(lines)
 
@@ -286,14 +286,24 @@ func _generate_move_to_point_code(target_pos: String, velocity, acceleration, ar
 	else:
 		lines.append("\t\tvar _new_vel = _move_dir * (%s)" % velocity_expr)
 		lines.append("\t\tvar _cb2d = (%s as Node) as CharacterBody2D" % node_ref)
-	lines.append("\t\tif _cb2d:")
+	# A CharacterBody2D is moved through Character 2D Physics when it has it,
+	# otherwise with move_and_slide(); setting velocity alone never moves it.
+	lines.append("\t\tif _cb2d and _cb2d.has_meta(\"_lb_character_2d_physics\"):")
 	lines.append("\t\t\t_cb2d.velocity = _new_vel")
+	lines.append("\t\t\t_cb2d.set(\"_logic_brick_character_2d_external_active\", true)")
+	lines.append("\t\t\t_cb2d.set(\"_logic_brick_character_2d_external_velocity\", _new_vel)")
+	lines.append("\t\telif _cb2d:")
+	lines.append("\t\t\t_cb2d.velocity = _new_vel")
+	lines.append("\t\t\t_cb2d.move_and_slide()")
 	lines.append("\t\telse:")
 	lines.append("\t\t\t%s.global_position += _new_vel * _delta" % node_ref)
 	lines.append("\telse:")
 	lines.append("\t\tvar _arrived_cb2d = (%s as Node) as CharacterBody2D" % node_ref)
 	lines.append("\t\tif _arrived_cb2d:")
 	lines.append("\t\t\t_arrived_cb2d.velocity = Vector2.ZERO")
+	lines.append("\t\t\tif _arrived_cb2d.has_meta(\"_lb_character_2d_physics\"):")
+	lines.append("\t\t\t\t_arrived_cb2d.set(\"_logic_brick_character_2d_external_active\", true)")
+	lines.append("\t\t\t\t_arrived_cb2d.set(\"_logic_brick_character_2d_external_velocity\", Vector2.ZERO)")
 	return "\n".join(lines)
 
 func _generate_global_mouse_helper() -> String:

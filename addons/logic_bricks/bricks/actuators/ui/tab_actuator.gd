@@ -40,13 +40,19 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 	var code_lines: Array[String] = ["# Tab Actuator"]
 	code_lines.append("var %s: Node = null" % var_name)
 	_append_target_lookup(code_lines, label, target_node_name, var_name)
+	_append_target_finder(member_vars)
 	code_lines.append("if %s is TabContainer:" % var_name)
 	if action == "next":
-		code_lines.append("\t%s.current_tab = (%s.current_tab + 1) % max(1, %s.get_tab_count())" % [var_name, var_name, var_name])
+		# posmod() instead of a literal modulo: '%' inside this format string would be
+		# read as a format character and the assignment would be lost.
+		code_lines.append("\tif %s.get_tab_count() > 0:" % var_name)
+		code_lines.append("\t\t%s.current_tab = posmod(%s.current_tab + 1, %s.get_tab_count())" % [var_name, var_name, var_name])
 	elif action == "previous":
-		code_lines.append("\t%s.current_tab = (%s.current_tab - 1 + max(1, %s.get_tab_count())) % max(1, %s.get_tab_count())" % [var_name, var_name, var_name, var_name])
+		code_lines.append("\tif %s.get_tab_count() > 0:" % var_name)
+		code_lines.append("\t\t%s.current_tab = posmod(%s.current_tab - 1, %s.get_tab_count())" % [var_name, var_name, var_name])
 	else:
-		code_lines.append("\t%s.current_tab = clampi(int(%s), 0, max(0, %s.get_tab_count() - 1))" % [var_name, tab_index, var_name])
+		code_lines.append("\tif %s.get_tab_count() > 0:" % var_name)
+		code_lines.append("\t\t%s.current_tab = clampi(int(%s), 0, %s.get_tab_count() - 1)" % [var_name, tab_index, var_name])
 	code_lines.append("elif %s:" % var_name)
 	code_lines.append("\tpush_warning(\"Tab Actuator: target is not a TabContainer\")")
 	code_lines.append("else:")

@@ -171,10 +171,8 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 		# Resolve camera by typed node name before reparenting
 		var cam_node_name = str(properties.get("camera_%d_node_name" % (i + 1), "Camera3D" if i == 0 else "Camera3D%d" % (i + 1))).strip_edges()
 		ready_lines.append("var _ss_cam_name_%d = \"%s\"" % [i + 1, _gd_string(cam_node_name)])
-		ready_lines.append("if camera_%d == null or camera_%d.name != _ss_cam_name_%d:" % [i + 1, i + 1, i + 1])
-		ready_lines.append("\tvar _ss_found_cam_%d = _lb_find_node_in_current_scene(_ss_cam_name_%d)" % [i + 1, i + 1])
-		ready_lines.append("\tif _ss_found_cam_%d is Camera3D:" % (i + 1))
-		ready_lines.append("\t\tcamera_%d = _ss_found_cam_%d" % [i + 1, i + 1])
+		ready_lines.append("if camera_%d == null or not is_instance_valid(camera_%d) or not camera_%d.is_inside_tree() or camera_%d.name != _ss_cam_name_%d:" % [i + 1, i + 1, i + 1, i + 1, i + 1])
+		ready_lines.append("\tcamera_%d = _ss_find_unclaimed_camera3d(_ss_cam_name_%d, [camera_1, camera_2, camera_3, camera_4])" % [i + 1, i + 1])
 
 		# Do not reparent the real player camera. Moving scene-owned cameras into
 		# SubViewports during startup can collide with Godot's blocked parent setup.
@@ -185,7 +183,7 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 		ready_lines.append("_ss_proxy_cam_%d.name = \"_ss_proxy_camera_%d\"" % [i, i + 1])
 		ready_lines.append("_ss_svp_%d.add_child(_ss_proxy_cam_%d)" % [i, i])
 		ready_lines.append("%s.append(_ss_proxy_cam_%d)" % [proxy_cameras_var, i])
-		ready_lines.append("if camera_%d:" % (i + 1))
+		ready_lines.append("if camera_%d and is_instance_valid(camera_%d):" % [i + 1, i + 1])
 		ready_lines.append("\t_ss_sync_camera_to_proxy(camera_%d, _ss_proxy_cam_%d)" % [i + 1, i])
 	ready_lines.append("await get_tree().process_frame")
 	ready_lines.append("for _ss_vp in %s:" % viewports_var)
@@ -209,6 +207,33 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 	member_vars.append("\tproxy.h_offset = source.h_offset")
 	member_vars.append("\tproxy.v_offset = source.v_offset")
 	member_vars.append("\tproxy.current = true")
+	# Tell other bricks (Screen Flash) which on-screen view shows this camera.
+	member_vars.append("\tsource.set_meta(\"_lb_split_viewport\", proxy.get_viewport())")
+
+	# Camera lookup that supports spawned player scenes. Four instances of the
+	# same player scene all contain a camera with the same name, so a plain
+	# "first node named X" search hands every slot the same camera. This skips
+	# cameras already claimed by another slot, so all four slots can share one
+	# name (e.g. "Camera3D") and get assigned in spawn (tree) order.
+	member_vars.append("")
+	member_vars.append("func _ss_find_unclaimed_camera3d(target_name: String, claimed: Array) -> Camera3D:")
+	member_vars.append("\ttarget_name = target_name.trim_prefix(\"%\")")
+	member_vars.append("\tvar _scene_root = get_tree().current_scene")
+	member_vars.append("\tvar _found: Camera3D = _ss_search_camera3d(_scene_root, target_name, claimed) if _scene_root else null")
+	member_vars.append("\tif _found == null:")
+	member_vars.append("\t\t_found = _ss_search_camera3d(get_tree().root, target_name, claimed)")
+	member_vars.append("\treturn _found")
+	member_vars.append("")
+	member_vars.append("func _ss_search_camera3d(node: Node, target_name: String, claimed: Array) -> Camera3D:")
+	member_vars.append("\tif node == null or target_name.is_empty():")
+	member_vars.append("\t\treturn null")
+	member_vars.append("\tif node is Camera3D and node.name == target_name and not claimed.has(node):")
+	member_vars.append("\t\treturn node as Camera3D")
+	member_vars.append("\tfor _child in node.get_children():")
+	member_vars.append("\t\tvar _hit = _ss_search_camera3d(_child, target_name, claimed)")
+	member_vars.append("\t\tif _hit:")
+	member_vars.append("\t\t\treturn _hit")
+	member_vars.append("\treturn null")
 
 	var setup_func_name = "_lb_setup_split_screen_%s" % cn
 	member_vars.append("")
@@ -230,6 +255,30 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 	code_lines.append("var _ss_active = clampi(%s, 1, 4)" % _pc_expr)
 	code_lines.append("if %s: %s.visible = true" % [canvas_var, canvas_var])
 
+	# Resolve + sync cameras BEFORE the 1-player early return, so a single
+	# player's proxy camera keeps following the real camera every frame.
+	for i in range(4):
+		var cam_name = str(properties.get("camera_%d_node_name" % (i + 1), "Camera3D" if i == 0 else "Camera3D%d" % (i + 1))).strip_edges()
+		code_lines.append("var _ss_cam_name_%d = \"%s\"" % [i + 1, _gd_string(cam_name)])
+		# Re-resolve every frame for active slots only, so players spawned (or
+		# respawned) after startup are picked up without a full-tree search
+		# for slots that aren't in use.
+		code_lines.append("if _ss_active >= %d and (camera_%d == null or not is_instance_valid(camera_%d) or not camera_%d.is_inside_tree() or camera_%d.name != _ss_cam_name_%d):" % [i + 1, i + 1, i + 1, i + 1, i + 1, i + 1])
+		code_lines.append("\tcamera_%d = _ss_find_unclaimed_camera3d(_ss_cam_name_%d, [camera_1, camera_2, camera_3, camera_4])" % [i + 1, i + 1])
+
+	code_lines.append("for _ss_i in range(min(%s.size(), _ss_active)):" % proxy_cameras_var)
+	# Left untyped on purpose: a freed camera can't be assigned to a typed
+	# variable. (Keep this note out of the generated line: the manager's
+	# local-variable renamer matches the word "var" even inside comments.)
+	code_lines.append("\tvar _ss_source_cam = null")
+	code_lines.append("\tmatch _ss_i:")
+	code_lines.append("\t\t0: _ss_source_cam = camera_1")
+	code_lines.append("\t\t1: _ss_source_cam = camera_2")
+	code_lines.append("\t\t2: _ss_source_cam = camera_3")
+	code_lines.append("\t\t3: _ss_source_cam = camera_4")
+	code_lines.append("\tif _ss_source_cam and is_instance_valid(_ss_source_cam):")
+	code_lines.append("\t\t_ss_sync_camera_to_proxy(_ss_source_cam, %s[_ss_i])" % proxy_cameras_var)
+
 	# 1-player: slot 0 fills the screen, all others hidden
 	code_lines.append("if _ss_active == 1:")
 	code_lines.append("\tvar _ss_size_1 = get_tree().root.get_viewport().get_visible_rect().size")
@@ -250,24 +299,6 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 	code_lines.append("var _ss_size = get_tree().root.get_viewport().get_visible_rect().size")
 	code_lines.append("var _ss_w = _ss_size.x")
 	code_lines.append("var _ss_h = _ss_size.y")
-	for i in range(4):
-		var cam_name = str(properties.get("camera_%d_node_name" % (i + 1), "Camera3D" if i == 0 else "Camera3D%d" % (i + 1))).strip_edges()
-		code_lines.append("var _ss_cam_name_%d = \"%s\"" % [i + 1, _gd_string(cam_name)])
-		code_lines.append("if camera_%d == null or camera_%d.name != _ss_cam_name_%d:" % [i + 1, i + 1, i + 1])
-		code_lines.append("\tvar _ss_found_cam_%d = _lb_find_node_in_current_scene(_ss_cam_name_%d)" % [i + 1, i + 1])
-		code_lines.append("\tif _ss_found_cam_%d is Camera3D:" % (i + 1))
-		code_lines.append("\t\tcamera_%d = _ss_found_cam_%d" % [i + 1, i + 1])
-
-	code_lines.append("for _ss_i in range(min(%s.size(), 4)):" % proxy_cameras_var)
-	code_lines.append("\tvar _ss_source_cam: Camera3D = null")
-	code_lines.append("\tmatch _ss_i:")
-	code_lines.append("\t\t0: _ss_source_cam = camera_1")
-	code_lines.append("\t\t1: _ss_source_cam = camera_2")
-	code_lines.append("\t\t2: _ss_source_cam = camera_3")
-	code_lines.append("\t\t3: _ss_source_cam = camera_4")
-	code_lines.append("\tif _ss_source_cam:")
-	code_lines.append("\t\t_ss_sync_camera_to_proxy(_ss_source_cam, %s[_ss_i])" % proxy_cameras_var)
-
 	code_lines.append("var _svc_list = %s" % containers_var)
 	code_lines.append("var _svp_list = %s"  % viewports_var)
 	code_lines.append("for _ss_i in range(_svc_list.size()):")

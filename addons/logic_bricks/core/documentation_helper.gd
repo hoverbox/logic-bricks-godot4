@@ -4,6 +4,13 @@ extends RefCounted
 const DOC_ROOT := "res://addons/logic_bricks/documentation"
 
 const BRICK_DOCS: Dictionary = {
+	"VehiclePhysicsActuator": {"3d": "racing-games.html#vehicle-physics-3d"},
+	"StatusEffectActuator": {"2d": "racing-games.html#status-effect-common", "3d": "racing-games.html#status-effect-common"},
+	"StatusEffectSensor": {"2d": "racing-games.html#status-effect-trigger-common", "3d": "racing-games.html#status-effect-trigger-common"},
+	"CheckpointSensor": {"3d": "racing-games.html#checkpoint-3d"},
+	"RankActuator": {"2d": "racing-games.html#rank-common", "3d": "racing-games.html#rank-common"},
+	"TimerActuator": {"2d": "racing-games.html#timer-common", "3d": "racing-games.html#timer-common", "ui": "racing-games.html#timer-common"},
+	"TimerSensor": {"2d": "racing-games.html#timer-trigger-common", "3d": "racing-games.html#timer-trigger-common", "ui": "racing-games.html#timer-trigger-common"},
 	"ANDController": {"2d": "controllers-2d.html#controller-controller-gd", "3d": "controllers-3d.html#controller-controller-gd", "ui": "controllers-ui.html#controller-controller-gd"},
 	"ActuatorSensor": {"3d": "sensors-3d.html#actuator-3d"},
 	"Always2DSensor": {"2d": "sensors-2d.html#always-common", "3d": "sensors-3d.html#always-common", "ui": "sensors-ui.html#always-ui"},
@@ -14,6 +21,7 @@ const BRICK_DOCS: Dictionary = {
 	"AnimationTreeSensor": {"3d": "sensors-3d.html#animation-tree-3d"},
 	"Audio2D2DActuator": {"2d": "actuators-2d.html#2d-audio-2d", "3d": "actuators-3d.html#2d-audio-3d", "ui": "actuators-ui.html#2d-audio-ui"},
 	"Audio2DActuator": {"2d": "actuators-2d.html#2d-audio-2d", "3d": "actuators-3d.html#2d-audio-3d"},
+	"AudioFXActuator": {"2d": "actuators-2d.html#audio-fx-2d", "3d": "actuators-3d.html#audio-fx-3d", "ui": "actuators-ui.html#audio-fx-ui"},
 	"ButtonActuator": {"ui": "actuators-ui.html#button-ui"},
 	"ButtonSensor": {"ui": "sensors-ui.html#button-ui"},
 	"CameraActuator": {"3d": "actuators-3d.html#set-camera-3d"},
@@ -29,7 +37,6 @@ const BRICK_DOCS: Dictionary = {
 	"Delay2DSensor": {"2d": "sensors-2d.html#delay-common", "3d": "sensors-3d.html#delay-common", "ui": "sensors-ui.html#delay-ui"},
 	"DelaySensor": {"2d": "sensors-2d.html#delay-common", "3d": "sensors-3d.html#delay-common"},
 	"EditObjectActuator": {"3d": "actuators-3d.html#edit-object-3d"},
-	"EnvironmentActuator": {"3d": "actuators-3d.html#environment-3d"},
 	"FocusActuator": {"ui": "actuators-ui.html#focus-ui"},
 	"Force2DActuator": {"2d": "actuators-2d.html#force-2d-2d"},
 	"ForceActuator": {"3d": "actuators-3d.html#force-3d"},
@@ -39,6 +46,7 @@ const BRICK_DOCS: Dictionary = {
 	"GetVariableActuator": {"2d": "actuators-2d.html#get-variable-2d", "3d": "actuators-3d.html#get-variable-3d", "ui": "actuators-ui.html#get-variable-ui"},
 	"Gravity2DActuator": {"2d": "actuators-2d.html#gravity-2d"},
 	"GravityActuator": {"3d": "actuators-3d.html#gravity-3d"},
+	"HighlightActuator": {"3d": "actuators-3d.html#highlight-3d"},
 	"GroupActuator": {"2d": "actuators-2d.html#group-2d", "3d": "actuators-3d.html#group-3d"},
 	"HitStop2DActuator": {"2d": "actuators-2d.html#hit-stop-2d", "3d": "actuators-3d.html#hit-stop-3d"},
 	"HitStopActuator": {"2d": "actuators-2d.html#hit-stop-2d", "3d": "actuators-3d.html#hit-stop-3d"},
@@ -46,12 +54,20 @@ const BRICK_DOCS: Dictionary = {
 	"ImpulseActuator": {"3d": "actuators-3d.html#impulse-3d"},
 	"InputMap2DSensor": {"2d": "sensors-2d.html#input-map-common", "3d": "sensors-3d.html#input-map-common", "ui": "sensors-ui.html#input-map-ui"},
 	"InputMapSensor": {"2d": "sensors-2d.html#input-map-common", "3d": "sensors-3d.html#input-map-common"},
+	"InteractSensor": {"3d": "sensors-3d.html#interact-3d"},
 	"Jump2DActuator": {"2d": "actuators-2d.html#character-jump-2d-2d"},
 	"JumpActuator": {"3d": "actuators-3d.html#character-jump-3d"},
+	"Knockback2DActuator": {"2d": "actuators-2d.html#knockback-2d-2d"},
+	"JoystickLookActuator": {"3d": "actuators-3d.html#joystick-look-3d"},
+	"KnockbackActuator": {"3d": "actuators-3d.html#knockback-3d"},
 	"LightActuator": {"3d": "actuators-3d.html#light-3d"},
 	"LinearVelocity2DActuator": {"2d": "actuators-2d.html#linear-velocity-2d-2d"},
 	"LinearVelocityActuator": {"3d": "actuators-3d.html#linear-velocity-3d"},
 	"LocationActuator": {"3d": "actuators-3d.html#position-3d"},
+	"LockOnActuator": {"3d": "actuators-3d.html#lock-on-3d"},
+	"LockOnSensor": {"3d": "sensors-3d.html#lock-on-3d"},
+	"ArrivedSensor": {"3d": "sensors-3d.html#arrived-3d"},
+	"CursorActuator": {"2d": "actuators-2d.html#cursor-2d", "3d": "actuators-3d.html#cursor-3d", "ui": "actuators-ui.html#cursor-ui"},
 	"LookAtInputActuator": {"3d": "actuators-3d.html#look-at-input-3d"},
 	"LookAtMovementActuator": {"3d": "actuators-3d.html#look-at-movement-3d"},
 	"Message2DActuator": {"2d": "actuators-2d.html#signal-2d", "3d": "actuators-3d.html#signal-3d"},
@@ -100,6 +116,8 @@ const BRICK_DOCS: Dictionary = {
 	"RandomSensor": {"2d": "sensors-2d.html#random-common", "3d": "sensors-3d.html#random-common"},
 	"Raycast2DSensor": {"2d": "sensors-2d.html#raycast-2d-2d"},
 	"RaycastSensor": {"3d": "sensors-3d.html#raycast-3d"},
+	"RememberActuator": {"2d": "actuators-2d.html#remember-2d", "3d": "actuators-3d.html#remember-3d", "ui": "actuators-ui.html#remember-ui"},
+	"RememberedSensor": {"2d": "sensors-2d.html#remembered-common", "3d": "sensors-3d.html#remembered-common", "ui": "sensors-ui.html#remembered-ui"},
 	"RotateTowards2DActuator": {"2d": "actuators-2d.html#rotate-towards-2d"},
 	"RotateTowardsActuator": {"3d": "actuators-3d.html#rotate-towards-3d"},
 	"Rotation2DActuator": {"2d": "actuators-2d.html#rotation-2d"},
@@ -182,6 +200,11 @@ static func open_home() -> void:
 	_open_local_page("index.html")
 
 static func open_brick(brick_class: String, domain: String) -> void:
+	# Pack bricks ("pack_id:Class") open the pack's own page when it has one:
+	# <pack>/<docs_dir>/<local_class_snake>.html.
+	if brick_class.contains(":"):
+		_open_pack_brick_page(brick_class)
+		return
 	var entries: Dictionary = BRICK_DOCS.get(brick_class, {})
 	var relative_path: String = str(entries.get(domain, ""))
 	if relative_path.is_empty():
@@ -192,6 +215,80 @@ static func open_brick(brick_class: String, domain: String) -> void:
 	if relative_path.is_empty():
 		relative_path = "brick-reference.html"
 	_open_local_page(relative_path)
+
+static func _open_pack_brick_page(brick_class: String) -> void:
+	var registry = load("res://addons/logic_bricks/core/brick_registry.gd")
+	var info: Dictionary = registry.get_brick_info(brick_class)
+	var pack: Dictionary = registry.get_pack_for_script(str(info.get("script_path", "")))
+	var local_class := str(info.get("local_class", brick_class.get_slice(":", 1)))
+	if not pack.is_empty():
+		var page := str(pack.get("docs_root", "")).path_join(local_class.to_snake_case() + ".html")
+		if FileAccess.file_exists(page):
+			var err: int = OS.shell_open(_file_url(ProjectSettings.globalize_path(page).replace("\\", "/")))
+			if err == OK:
+				return
+	# No page from the pack: build one from what the brick says about itself
+	# (description and tooltips), so every pack brick has some documentation.
+	var generated := write_generated_pack_page(brick_class)
+	if not generated.is_empty():
+		OS.shell_open(_file_url(ProjectSettings.globalize_path(generated).replace("\\", "/")))
+		return
+	_open_local_page("brick-reference.html")
+
+
+## Writes user://logic_bricks_pack_docs/<pack>__<Class>.html for a pack brick
+## with no page of its own: the brick's description, each setting with its
+## tooltip, and where the pack comes from. Returns its path ("" on failure).
+static func write_generated_pack_page(brick_class: String) -> String:
+	var registry = load("res://addons/logic_bricks/core/brick_registry.gd")
+	var info: Dictionary = registry.get_brick_info(brick_class)
+	var script_path := str(info.get("script_path", ""))
+	if script_path.is_empty():
+		return ""
+	var script = load(script_path)
+	var brick = script.new() if script != null and script.can_instantiate() else null
+	if brick == null:
+		return ""
+	var tooltips: Dictionary = brick.get_tooltip_definitions() if brick.has_method("get_tooltip_definitions") else {}
+	var description := str(info.get("description", ""))
+	if description.is_empty():
+		description = str(tooltips.get("_description", ""))
+	var kind: String = str({"sensor": "Trigger", "controller": "Gate", "actuator": "Action"}.get(str(info.get("type", "")), "Brick"))
+	var html := PackedStringArray()
+	html.append("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">")
+	html.append("<title>%s - %s</title>" % [_html(str(info.get("name", ""))), _html(str(info.get("pack_name", "")))])
+	html.append("<style>:root{color-scheme:light dark;--bg:#fff;--fg:#1d1d22;--muted:#666;--line:#ddd}@media (prefers-color-scheme:dark){:root{--bg:#141418;--fg:#e9e9ee;--muted:#9a9aa5;--line:#2c2c34}}")
+	html.append("body{font-family:system-ui,sans-serif;max-width:44rem;margin:2rem auto;padding:0 1rem;line-height:1.55;background:var(--bg);color:var(--fg)}.meta{color:var(--muted);font-size:.9rem}dt{font-weight:600;margin-top:1rem}dd{margin:.2rem 0 0 0;white-space:pre-line}.note{border-top:1px solid var(--line);margin-top:2rem;padding-top:1rem;color:var(--muted);font-size:.85rem}</style></head><body>")
+	var author := str(info.get("pack_author", ""))
+	html.append("<p class=\"meta\">%s · %s%s</p>" % [_html(kind), _html(str(info.get("pack_name", ""))), (" by " + _html(author)) if not author.is_empty() else ""])
+	html.append("<h1>%s</h1>" % _html(str(info.get("name", ""))))
+	html.append("<p style=\"white-space:pre-line\">%s</p>" % _html(description if not description.is_empty() else "This brick has no description yet."))
+	var defs: Array = brick.get_property_definitions()
+	var rows := PackedStringArray()
+	for d in defs:
+		if not (d is Dictionary) or int(d.get("type", TYPE_NIL)) == TYPE_NIL:
+			continue
+		var prop := str(d.get("name", ""))
+		rows.append("<dt>%s</dt><dd>%s</dd>" % [_html(prop.capitalize()), _html(str(tooltips.get(prop, "")))])
+	if not rows.is_empty():
+		html.append("<h2>Settings</h2><dl>%s</dl>" % "".join(rows))
+	var url := str(info.get("pack_url", ""))
+	html.append("<p class=\"note\">This page was made by Logic Bricks from the brick's own descriptions, because the %s pack has no page for it.%s</p>" % [_html(str(info.get("pack_name", ""))), (" Pack: <a href=\"%s\">%s</a>" % [_html(url), _html(url)]) if url.begins_with("http") else ""])
+	html.append("</body></html>")
+	var dir := "user://logic_bricks_pack_docs"
+	DirAccess.make_dir_recursive_absolute(dir)
+	var out := dir.path_join(registry.class_to_identifier(brick_class) + ".html")
+	var f := FileAccess.open(out, FileAccess.WRITE)
+	if f == null:
+		return ""
+	f.store_string("\n".join(html))
+	f.close()
+	return out
+
+
+static func _html(text: String) -> String:
+	return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
+
 
 static func _open_local_page(relative_path: String) -> void:
 	var anchor: String = ""

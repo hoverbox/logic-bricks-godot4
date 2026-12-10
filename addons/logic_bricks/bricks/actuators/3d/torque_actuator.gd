@@ -92,7 +92,7 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 			code_lines.append("var _torque = global_transform.basis.orthonormalized() * Vector3(%s, %s, %s)" % [vx, vy, vz])
 		else:
 			code_lines.append("var _torque = Vector3(%s, %s, %s)" % [vx, vy, vz])
-		code_lines.append("if _torque.length() > %s:" % vmax)
+		code_lines.append("if %s > 0.0 and _torque.length() > %s:  # 0 = unlimited" % [vmax, vmax])
 		code_lines.append("\t_torque = _torque.normalized() * %s" % vmax)
 		code_lines.append("apply_torque(_torque)")
 	else:

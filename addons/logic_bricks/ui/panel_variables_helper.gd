@@ -5,7 +5,7 @@ const VariableReorderItem = preload("res://addons/logic_bricks/ui/variable_reord
 
 const GLOBAL_VARS_PATH := "res://logic_bricks_global_vars.gd"
 const LEGACY_GLOBAL_VARS_PATH := "res://addons/logic_bricks/global_vars.gd"
-const GLOBAL_VARS_SETTING := "logic_bricks/global_vars"
+const GLOBAL_VARS_SETTING: String = "logic_bricks/global_vars"
 
 var panel = null
 var _typing_save_timer: Timer = null
@@ -177,6 +177,7 @@ func create_variable_ui(index: int, var_data: Dictionary, is_global: bool) -> vo
 	name_edit.text_changed.connect(_on_variable_name_changed.bind(index, name_display, is_global, name_edit))
 	_connect_typing_commit(name_edit)
 	row1.add_child(name_edit)
+	_show_name_problem(name_edit, name_display, var_data, is_global)
 
 	var row2 = HBoxContainer.new()
 	details.add_child(row2)
@@ -469,7 +470,28 @@ func _on_variable_name_changed(new_name: String, index: int, name_display: Label
 	new_name = VariableUtils.normalize_name_edit(new_name, name_edit)
 	data[index]["name"] = new_name
 	name_display.text = "%s: %s" % [new_name, data[index].get("type", "int")]
+	_show_name_problem(name_edit, name_display, data[index], is_global)
 	_queue_typing_save(is_global)
+
+
+## Turns the name red, with the reason in its tooltip (and a ⚠ in the header),
+## when the name would break the generated script: a GDScript word such as
+## return, or a name the node already has, such as velocity.
+func _show_name_problem(name_edit: LineEdit, name_display: Label, var_data: Dictionary, is_global: bool) -> void:
+	var base_class := "Node"
+	if not is_global and panel.current_node:
+		base_class = panel.current_node.get_class()
+	var problem := VariableUtils.name_problem(str(var_data.get("name", "")), base_class)
+	if is_instance_valid(name_edit):
+		if problem.is_empty():
+			name_edit.remove_theme_color_override("font_color")
+			name_edit.tooltip_text = ""
+		else:
+			name_edit.add_theme_color_override("font_color", Color(1.0, 0.42, 0.36))
+			name_edit.tooltip_text = problem
+	if is_instance_valid(name_display):
+		name_display.text = "%s: %s%s" % [var_data.get("name", ""), var_data.get("type", "int"), "" if problem.is_empty() else "  ⚠"]
+		name_display.tooltip_text = problem
 
 
 func _on_variable_type_changed(type_index: int, index: int, name_display: Label, is_global: bool) -> void:
@@ -720,19 +742,42 @@ func update_global_vars_script() -> void:
 		"## Global variables shared across all scenes", "## Do not edit between the markers", "",
 		"# === LOGIC BRICKS GLOBALS START ==="
 	]
+	for var_data in merged:
+		var var_name = VariableUtils.normalize_name_spaces(str(var_data.get("name", "")))
+		if var_name.is_empty():
+			continue
+		# GlobalVars is a Node, so a global named like a Node property (name,
+		# owner...) or a GDScript word would stop the whole autoload compiling
+		# and every global would vanish. Leave just that one out.
+		var name_problem := VariableUtils.name_problem(var_name, "Node")
+		if not name_problem.is_empty():
+			push_warning("Logic Bricks: global variable '%s' was left out of GlobalVars. %s" % [var_name, name_problem])
+			lines.append("# Global '%s' left out: %s" % [var_name, name_problem.replace("\n", " ")])
+			continue
+		var var_type = VariableUtils.normalize_type(str(var_data.get("type", "int")))
+		var var_value = VariableUtils.to_gdscript_value_literal(var_data.get("value", VariableUtils.get_default_value_for_variable_type(var_type)), var_type)
+		var use_min := bool(var_data.get("use_min", false))
+		var use_max := bool(var_data.get("use_max", false))
+		if var_type in ["int", "float"] and (use_min or use_max):
+			# Clamp inside GlobalVars itself so Min/Max holds no matter what
+			# changes the global (a proxy, Modify Variable, or user code).
+			lines.append("var %s: %s = %s:" % [var_name, var_type, var_value])
+			lines.append("\tset(val):")
+			lines.append("\t\t%s = %s" % [var_name, build_clamp_expr("val", var_type, use_min, str(var_data.get("min_val", "0")), use_max, str(var_data.get("max_val", "100")))])
+		else:
+			lines.append("var %s: %s = %s" % [var_name, var_type, var_value])
 	if merged.is_empty():
 		lines.append("# (no global variables)")
-	else:
-		for var_data in merged:
-			var var_name = VariableUtils.normalize_name_spaces(str(var_data.get("name", "")))
-			var var_type = VariableUtils.normalize_type(str(var_data.get("type", "int")))
-			var var_value = VariableUtils.to_gdscript_value_literal(var_data.get("value", VariableUtils.get_default_value_for_variable_type(var_type)), var_type)
-			if not var_name.is_empty():
-				lines.append("var %s: %s = %s" % [var_name, var_type, var_value])
 	lines.append("# === LOGIC BRICKS GLOBALS END ===")
 	lines.append("")
 
-	if not panel.manager or not panel.manager.safe_write_gdscript(script_path, "\n".join(lines), "GlobalVars update"):
+	var source := "\n".join(lines)
+	# Debug-watch and collapse toggles also save globals; don't rewrite the
+	# autoload (and rescan the filesystem) when its code hasn't changed.
+	if FileAccess.file_exists(script_path) and FileAccess.get_file_as_string(script_path) == source:
+		ensure_global_vars_autoload(script_path)
+		return
+	if not panel.manager or not panel.manager.safe_write_gdscript(script_path, source, "GlobalVars update"):
 		return
 	if panel.editor_interface:
 		panel.editor_interface.get_resource_filesystem().scan()
@@ -767,6 +812,9 @@ func read_global_vars_from_script() -> Array[Dictionary]:
 		var vname = after_var.substr(0, colon).strip_edges()
 		var vtype = after_var.substr(colon + 1, eq - colon - 1).strip_edges()
 		var vval = after_var.substr(eq + 1).strip_edges()
+		# A global with Min/Max is written as "var x: int = 5:" followed by a setter.
+		if vval.ends_with(":"):
+			vval = vval.substr(0, vval.length() - 1).strip_edges()
 		if vname.is_empty():
 			continue
 		var normalized_type = VariableUtils.normalize_type(vtype)
@@ -790,6 +838,13 @@ func load_variables_from_metadata() -> void:
 	panel.variables_data.clear()
 	panel.global_vars_data.clear()
 	if not panel.current_node:
+		# Globals don't belong to a node. Keep the project list loaded so a
+		# later global save can never write an empty list over everyone's globals.
+		var project_globals = ProjectSettings.get_setting(GLOBAL_VARS_SETTING, [])
+		if project_globals is Array:
+			for var_data in project_globals:
+				if var_data is Dictionary:
+					panel.global_vars_data.append(var_data.duplicate(true))
 		return
 	if panel.current_node.has_meta("logic_bricks_variables"):
 		var saved_vars = panel.current_node.get_meta("logic_bricks_variables")
@@ -891,8 +946,11 @@ func build_export_range_str(var_type: String, use_min: bool, min_val: String, us
 
 func build_clamp_expr(val_var: String, var_type: String, use_min: bool, min_val: String, use_max: bool, max_val: String) -> String:
 	var fn = "clampi" if var_type == "int" else "clampf"
-	var lo = min_val if use_min else ("-9999999" if var_type == "int" else "-9999999.0")
-	var hi = max_val if use_max else ("9999999" if var_type == "int" else "9999999.0")
+	# A half-typed limit ("", "-") must not break the generated script.
+	use_min = use_min and str(min_val).strip_edges().is_valid_float()
+	use_max = use_max and str(max_val).strip_edges().is_valid_float()
+	var lo = str(min_val).strip_edges() if use_min else ("-9999999" if var_type == "int" else "-9999999.0")
+	var hi = str(max_val).strip_edges() if use_max else ("9999999" if var_type == "int" else "9999999.0")
 	return "%s(%s, %s, %s)" % [fn, val_var, lo, hi]
 
 
@@ -918,6 +976,13 @@ func get_variables_code() -> String:
 		var use_max = var_data.get("use_max", false)
 		var max_val = var_data.get("max_val", "100")
 		var has_range = (var_type in ["int", "float"]) and (use_min or use_max)
+		var base_class: String = panel.current_node.get_class() if panel.current_node else ""
+		var name_problem := VariableUtils.name_problem(var_name, base_class)
+		if not name_problem.is_empty():
+			# Would stop the whole script from loading (return, velocity...).
+			push_warning("Logic Bricks: variable '%s' was left out of the script. %s" % [var_name, name_problem])
+			lines.append("# Variable '%s' left out: %s" % [var_name, name_problem])
+			continue
 		if has_range and exported:
 			lines.append("@export_range(%s) var %s: %s = %s" % [build_export_range_str(var_type, use_min, min_val, use_max, max_val), var_name, var_type, var_value])
 		elif has_range:
@@ -927,19 +992,34 @@ func get_variables_code() -> String:
 			lines.append("\tset(val): _%s_raw = %s" % [var_name, build_clamp_expr("val", var_type, use_min, min_val, use_max, max_val)])
 		else:
 			lines.append(("@export " if exported else "") + "var %s: %s = %s" % [var_name, var_type, var_value])
+	var local_names: Dictionary = {}
+	for var_data in panel.variables_data:
+		local_names[VariableUtils.normalize_name_spaces(str(var_data.get("name", "")))] = true
+	var proxy_base_class: String = panel.current_node.get_class() if panel.current_node else ""
 	for var_data in used_globals:
 		var var_name = VariableUtils.normalize_name_spaces(str(var_data.get("name", "")))
-		var var_type = var_data.get("type", "int")
+		var var_type = VariableUtils.normalize_type(str(var_data.get("type", "int")))
 		var use_min = var_data.get("use_min", false)
 		var min_val = var_data.get("min_val", "0")
 		var use_max = var_data.get("use_max", false)
 		var max_val = var_data.get("max_val", "100")
 		if var_name.is_empty():
 			continue
+		# A global named like one of this node's variables or properties
+		# (velocity, position...) would be declared twice and stop the script.
+		var proxy_problem := ""
+		if local_names.has(var_name):
+			proxy_problem = "This node has its own variable called '%s'. Rename one of them." % var_name
+		else:
+			proxy_problem = VariableUtils.name_problem(var_name, proxy_base_class)
+		if not proxy_problem.is_empty():
+			push_warning("Logic Bricks: global '%s' was left out of this script. %s" % [var_name, proxy_problem])
+			lines.append("# Global '%s' left out: %s" % [var_name, proxy_problem.replace("\n", " ")])
+			continue
 		lines.append("var %s: %s:" % [var_name, var_type])
 		lines.append("\tget:")
 		lines.append("\t\tvar _gv = get_node_or_null(\"/root/GlobalVars\")")
-		var fallback_value = VariableUtils.to_gdscript_value_literal(VariableUtils.get_default_value_for_variable_type(var_type), var_type)
+		var fallback_value = VariableUtils.to_gdscript_value_literal(var_data.get("value", VariableUtils.get_default_value_for_variable_type(var_type)), var_type)
 		lines.append("\t\treturn _gv.get(\"%s\") if _gv and \"%s\" in _gv else %s" % [var_name, var_name, fallback_value])
 		lines.append("\tset(val):")
 		lines.append("\t\tvar _gv = get_node_or_null(\"/root/GlobalVars\")")

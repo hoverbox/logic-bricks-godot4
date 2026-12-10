@@ -193,6 +193,45 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 	member_vars.append("\t\treturn 0")
 	member_vars.append("\tplayer.set_meta(\"_lb_animation_priority\", anim_priority)")
 	member_vars.append("\treturn 2")
+	# Loop settings are changed on this player's own copy of the animation: the
+	# Animation resource is shared by every instance of the scene, so changing it
+	# directly would change the looping of every other enemy/door/etc. too.
+	member_vars.append("")
+	member_vars.append("func _lb_own_animation(player: AnimationPlayer, anim_name: String) -> Animation:")
+	member_vars.append("\t# Meta names must be plain identifiers, and imported names often are not")
+	member_vars.append("\t# (Blender's Rig|Walk, spaces, dashes), so the names are hashed.")
+	member_vars.append("\tvar anim_key := \"_lb_own_anim_\" + anim_name.md5_text()")
+	member_vars.append("\tif player.has_meta(anim_key):")
+	member_vars.append("\t\treturn player.get_animation(anim_name)")
+	member_vars.append("\tvar lib_name := \"\"")
+	member_vars.append("\tvar short_name := anim_name")
+	member_vars.append("\tif anim_name.contains(\"/\"):")
+	member_vars.append("\t\tlib_name = anim_name.get_slice(\"/\", 0)")
+	member_vars.append("\t\tshort_name = anim_name.substr(lib_name.length() + 1)")
+	member_vars.append("\tif not player.has_animation_library(lib_name):")
+	member_vars.append("\t\treturn player.get_animation(anim_name)")
+	member_vars.append("\tvar lib := player.get_animation_library(lib_name)")
+	member_vars.append("\tvar anim := lib.get_animation(short_name)")
+	member_vars.append("\tif anim == null:")
+	member_vars.append("\t\treturn null")
+	member_vars.append("\tvar was_playing := player.is_playing()")
+	member_vars.append("\tvar current := String(player.current_animation)")
+	member_vars.append("\tvar pos := player.current_animation_position if was_playing else 0.0")
+	member_vars.append("\tvar lib_key := \"_lb_own_lib_\" + lib_name.md5_text()")
+	member_vars.append("\tif not player.has_meta(lib_key):")
+	member_vars.append("\t\tvar own_lib: AnimationLibrary = lib.duplicate()")
+	member_vars.append("\t\tplayer.remove_animation_library(lib_name)")
+	member_vars.append("\t\tplayer.add_animation_library(lib_name, own_lib)")
+	member_vars.append("\t\tplayer.set_meta(lib_key, true)")
+	member_vars.append("\t\tlib = own_lib")
+	member_vars.append("\tvar own_anim: Animation = anim.duplicate()")
+	member_vars.append("\tlib.remove_animation(short_name)")
+	member_vars.append("\tlib.add_animation(short_name, own_anim)")
+	member_vars.append("\tplayer.set_meta(anim_key, true)")
+	member_vars.append("\tif was_playing and player.has_animation(current):")
+	member_vars.append("\t\tplayer.play(current)")
+	member_vars.append("\t\tplayer.seek(pos, true)")
+	member_vars.append("\treturn own_anim")
 
 	if mode == "play" and playback_mode == "play_once":
 		member_vars.append("var %s: bool = false" % state_var)
@@ -209,35 +248,37 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 		"play":
 			var anim_res_var = "_anim_res_%s" % chain_name
 			var request_var = "_anim_request_%s" % chain_name
-			code_lines.append("\tvar %s = %s.get_animation(\"%s\")" % [anim_res_var, player_var, anim_name.c_escape()])
-
+			# Speed is applied once, through speed_scale (its sign is the direction).
+			# play() always gets custom_speed 1.0: the playing speed is
+			# speed_scale * custom_speed, so passing the speed to both doubled it.
+			# The loop mode is changed only after the priority request is accepted,
+			# so a rejected low-priority request cannot alter the playing animation.
+			var blend_arg := blend_code if use_blend else "-1"
+			var loop_lines: Array[String] = []
+			loop_lines.append("var %s = _lb_own_animation(%s, \"%s\")" % [anim_res_var, player_var, anim_name.c_escape()])
+			loop_lines.append("if %s:" % anim_res_var)
 			match playback_mode:
 				"as_authored":
-					code_lines.append("\tif %s:" % anim_res_var)
-					code_lines.append("\t\tif %s < 0:" % original_loop_var)
-					code_lines.append("\t\t\t%s = int(%s.loop_mode)" % [original_loop_var, anim_res_var])
-					code_lines.append("\t\t%s.loop_mode = %s" % [anim_res_var, original_loop_var])
+					loop_lines.append("\tif %s < 0:" % original_loop_var)
+					loop_lines.append("\t\t%s = int(%s.loop_mode)" % [original_loop_var, anim_res_var])
+					loop_lines.append("\t%s.loop_mode = %s" % [anim_res_var, original_loop_var])
 				"loop":
-					code_lines.append("\tif %s:" % anim_res_var)
-					code_lines.append("\t\t%s.loop_mode = Animation.LOOP_LINEAR" % anim_res_var)
+					loop_lines.append("\t%s.loop_mode = Animation.LOOP_LINEAR" % anim_res_var)
 				"ping_pong":
-					code_lines.append("\tif %s:" % anim_res_var)
-					code_lines.append("\t\t%s.loop_mode = Animation.LOOP_PINGPONG" % anim_res_var)
+					loop_lines.append("\t%s.loop_mode = Animation.LOOP_PINGPONG" % anim_res_var)
 				_:
-					code_lines.append("\tif %s:" % anim_res_var)
-					code_lines.append("\t\t%s.loop_mode = Animation.LOOP_NONE" % anim_res_var)
+					loop_lines.append("\t%s.loop_mode = Animation.LOOP_NONE" % anim_res_var)
 
 			if playback_mode == "flipper":
 				var abs_speed_expr = "absf(float(%s))" % speed_expr
 				code_lines.append("\tif not %s:" % flipper_var)
 				code_lines.append("\t\tvar %s := _lb_animation_request(%s, \"%s\", %s)" % [request_var, player_var, anim_name.c_escape(), priority])
 				code_lines.append("\t\tif %s > 0:" % request_var)
+				for loop_line in loop_lines:
+					code_lines.append("\t\t\t" + loop_line)
 				code_lines.append("\t\t\t%s.speed_scale = %s" % [player_var, abs_speed_expr])
 				code_lines.append("\t\t\tif %s == 2:" % request_var)
-				if use_blend:
-					code_lines.append("\t\t\t\t%s.play(\"%s\", %s, %s, false)" % [player_var, anim_name.c_escape(), blend_code, abs_speed_expr])
-				else:
-					code_lines.append("\t\t\t\t%s.play(\"%s\", -1, %s, false)" % [player_var, anim_name.c_escape(), abs_speed_expr])
+				code_lines.append("\t\t\t\t%s.play(\"%s\", %s, 1.0, false)" % [player_var, anim_name.c_escape(), blend_arg])
 				code_lines.append("\t\t%s = true" % flipper_var)
 				code_lines.append("\telif %s.current_animation == \"%s\":" % [player_var, anim_name.c_escape()])
 				code_lines.append("\t\t%s.speed_scale = %s" % [player_var, abs_speed_expr])
@@ -248,28 +289,17 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 					gate_prefix = "\t"
 				code_lines.append("\t%svar %s := _lb_animation_request(%s, \"%s\", %s)" % [gate_prefix, request_var, player_var, anim_name.c_escape(), priority])
 				code_lines.append("\t%sif %s > 0:" % [gate_prefix, request_var])
-				if not is_literal:
-					code_lines.append("\t%s\t%s.speed_scale = %s" % [gate_prefix, player_var, speed_expr])
-				elif literal_speed != 1.0:
-					code_lines.append("\t%s\t%s.speed_scale = %.3f" % [gate_prefix, player_var, literal_speed])
+				for loop_line in loop_lines:
+					code_lines.append("\t%s\t%s" % [gate_prefix, loop_line])
+				var scale_code: String
+				if is_literal:
+					scale_code = "%.3f" % (-absf(literal_speed) if play_backwards else literal_speed)
 				else:
-					code_lines.append("\t%s\t%s.speed_scale = 1.0" % [gate_prefix, player_var])
+					scale_code = ("-absf(float(%s))" % speed_expr) if play_backwards else ("float(%s)" % speed_expr)
+				code_lines.append("\t%s\t%s.speed_scale = %s" % [gate_prefix, player_var, scale_code])
 				code_lines.append("\t%s\tif %s == 2:" % [gate_prefix, request_var])
-				var custom_speed = -abs(literal_speed) if play_backwards and is_literal else literal_speed
 				var from_end_flag = play_backwards or from_end
-				if use_blend and is_literal:
-					code_lines.append("\t%s\t\t%s.play(\"%s\", %s, %.3f, %s)" % [gate_prefix, player_var, anim_name.c_escape(), blend_code, custom_speed, "true" if from_end_flag else "false"])
-				elif use_blend:
-					code_lines.append("\t%s\t\t%s.play(\"%s\", %s)" % [gate_prefix, player_var, anim_name.c_escape(), blend_code])
-				elif play_backwards or from_end:
-					if is_literal:
-						code_lines.append("\t%s\t\t%s.play(\"%s\", -1, %.3f, true)" % [gate_prefix, player_var, anim_name.c_escape(), -abs(literal_speed)])
-					else:
-						code_lines.append("\t%s\t\t%s.play(\"%s\", -1, -absf(float(%s)), true)" % [gate_prefix, player_var, anim_name.c_escape(), speed_expr])
-				elif is_literal and literal_speed != 1.0:
-					code_lines.append("\t%s\t\t%s.play(\"%s\", -1, %.3f)" % [gate_prefix, player_var, anim_name.c_escape(), literal_speed])
-				else:
-					code_lines.append("\t%s\t\t%s.play(\"%s\")" % [gate_prefix, player_var, anim_name.c_escape()])
+				code_lines.append("\t%s\t\t%s.play(\"%s\", %s, 1.0, %s)" % [gate_prefix, player_var, anim_name.c_escape(), blend_arg, "true" if from_end_flag else "false"])
 				if playback_mode == "play_once":
 					code_lines.append("\t%s\t%s = true" % [gate_prefix, state_var])
 
@@ -285,10 +315,8 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 				inactive_lines.append("\t\t\tif %s.current_animation == \"%s\" and %s.is_playing():" % [player_var, anim_name.c_escape(), player_var])
 				inactive_lines.append("\t\t\t\t%s.speed_scale = %s" % [player_var, reverse_speed_expr])
 				inactive_lines.append("\t\t\telse:")
-				if use_blend:
-					inactive_lines.append("\t\t\t\t%s.play(\"%s\", %s, %s, true)" % [player_var, anim_name.c_escape(), blend_code, reverse_speed_expr])
-				else:
-					inactive_lines.append("\t\t\t\t%s.play(\"%s\", -1, %s, true)" % [player_var, anim_name.c_escape(), reverse_speed_expr])
+				inactive_lines.append("\t\t\t\t%s.speed_scale = %s" % [player_var, reverse_speed_expr])
+				inactive_lines.append("\t\t\t\t%s.play(\"%s\", %s, 1.0, true)" % [player_var, anim_name.c_escape(), blend_code if use_blend else "-1"])
 				inactive_lines.append("\t\t\t%s = false" % flipper_var)
 			else:
 				if playback_mode == "play_once":
@@ -298,7 +326,9 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 					inactive_lines.append("\t\t%s.stop()" % player_var)
 					inactive_lines.append("\t\t%s.remove_meta(\"_lb_animation_priority\")" % player_var)
 				elif playback_mode == "loop" or playback_mode == "ping_pong" or playback_mode == "as_authored":
-					inactive_lines.append("\tif %s.current_animation == \"%s\":" % [player_var, anim_name.c_escape()])
+					# Only an animation this player owns was changed by Play, so only
+					# that one needs its loop turned off to play to the end.
+					inactive_lines.append("\tif %s.current_animation == \"%s\" and %s.has_meta(\"_lb_own_anim_%s\"):" % [player_var, anim_name.c_escape(), player_var, str(anim_name).md5_text()])
 					inactive_lines.append("\t\tvar _inactive_anim_%s = %s.get_animation(\"%s\")" % [chain_name, player_var, anim_name.c_escape()])
 					inactive_lines.append("\t\tif _inactive_anim_%s:" % chain_name)
 					inactive_lines.append("\t\t\t_inactive_anim_%s.loop_mode = Animation.LOOP_NONE" % chain_name)

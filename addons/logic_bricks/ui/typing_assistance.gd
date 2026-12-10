@@ -37,7 +37,7 @@ const NUMERIC_FIELDS = {
 	"sprite_frames_actuator": ["speed_scale"], "sprite_animation_2d_actuator": ["speed_scale"],
 	"rotate_towards_2d_actuator": ["speed", "angle_offset"], "animation_actuator": ["speed"],
 	"delay_sensor": ["delay", "duration"], "object_pool_actuator": ["spawn_amount"], "music_actuator": ["set_track", "to_track"],
-	"edit_object_actuator": ["velocity_x", "velocity_y", "velocity_z"], "variable_actuator": ["index"],
+	"edit_object_actuator": ["velocity_x", "velocity_y", "velocity_z", "projectile_speed", "spawn_distance", "hit_radius"], "variable_actuator": ["index"],
 	"tween_animation_2d_actuator": ["duration"], "split_screen_actuator": ["player_count"]
 }
 
@@ -63,19 +63,16 @@ func decorate(control: Control, graph: GraphNode, brick, definition: Dictionary)
 	return wrapper
 
 
+## While true, attach() skips its first refresh. The node-selection load sets
+## this because it refreshes every field again once all bricks exist.
+var defer_attach_refresh := false
+
+
 func attach(wrapper: VBoxContainer, edit: LineEdit, graph: GraphNode, brick, definition: Dictionary, commit: Callable = Callable()) -> Dictionary:
-	var warning := RichTextLabel.new()
-	warning.bbcode_enabled = false
-	warning.fit_content = true
-	warning.scroll_active = false
-	warning.custom_minimum_size.x = 240
-	warning.add_theme_color_override("default_color", Color(1.0, 0.75, 0.25))
-	warning.hide()
-	wrapper.add_child(warning)
-	var choices := VBoxContainer.new()
-	choices.hide()
-	wrapper.add_child(choices)
-	var data := {"wrapper": wrapper, "edit": edit, "graph": graph, "brick": brick, "definition": definition, "warning": warning, "choices": choices, "message": "", "suggestion": "", "original": "", "dismissed": false, "commit": commit}
+	# The warning label and suggestion list are created by _ensure_feedback_ui()
+	# only when a field has something to show; most fields never do, and
+	# building them for every field made selecting a node slow.
+	var data := {"wrapper": wrapper, "edit": edit, "graph": graph, "brick": brick, "definition": definition, "warning": null, "choices": null, "message": "", "suggestion": "", "original": "", "dismissed": false, "commit": commit}
 	wrapper.set_meta("typing_assistance", data)
 	edit.set_meta("typing_assistance", data)
 	edit.text_changed.connect(func(_text):
@@ -87,21 +84,43 @@ func attach(wrapper: VBoxContainer, edit: LineEdit, graph: GraphNode, brick, def
 		refresh(data)
 	)
 	edit.focus_exited.connect(func():
-		choices.call_deferred("hide")
+		if data.choices != null:
+			data.choices.call_deferred("hide")
 		call_deferred("refresh", data)
 	)
 	edit.gui_input.connect(func(event):
 		if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
 			data.dismissed = true
-			choices.hide()
+			if data.choices != null:
+				data.choices.hide()
 			edit.accept_event()
 	)
+	if not defer_attach_refresh:
+		refresh(data)
+	return data
+
+
+func _ensure_feedback_ui(data: Dictionary) -> void:
+	if data.warning != null and is_instance_valid(data.warning):
+		return
+	var wrapper: VBoxContainer = data.wrapper
+	var warning := RichTextLabel.new()
+	warning.bbcode_enabled = false
+	warning.fit_content = true
+	warning.scroll_active = false
+	warning.custom_minimum_size.x = 240
+	warning.add_theme_color_override("default_color", Color(1.0, 0.75, 0.25))
+	warning.hide()
+	wrapper.add_child(warning)
 	warning.meta_clicked.connect(func(_meta):
 		if not str(data.suggestion).is_empty():
 			choose(data, str(data.suggestion), str(data.original))
 	)
-	refresh(data)
-	return data
+	var choices := VBoxContainer.new()
+	choices.hide()
+	wrapper.add_child(choices)
+	data.warning = warning
+	data.choices = choices
 
 
 func context(brick, definition: Dictionary) -> Dictionary:
@@ -127,7 +146,9 @@ func context(brick, definition: Dictionary) -> Dictionary:
 			if not target_type.is_empty(): types = [target_type]
 		elif name == "store_pressed": types = ["bool"]
 		elif name == "store_in" and file == "input_map_sensor": types = ["int", "float"]
+		if definition.get("variable_types") is Array: types = definition["variable_types"]
 		return {"kind": "variable", "types": types, "new": name == "store_as", "logic_only": file in ["text_actuator", "text_2d_actuator"] and name == "variable_name"}
+	if bool(definition.get("item_picker", false)): return {"kind": "item", "list": str(props.get("item_list", "res://item_list.tres"))}
 	if name == "audio_bus": return {"kind": "audio bus"}
 	if name == "animation_name": return {"kind": "animation"}
 	if name == "actuator_name": return {"kind": "action brick"}
@@ -154,7 +175,7 @@ func context(brick, definition: Dictionary) -> Dictionary:
 		return {"kind": "expression", "types": definition["typing_expression_types"]}
 	if int(definition.get("type", TYPE_NIL)) in [TYPE_INT, TYPE_FLOAT] and int(definition.get("hint", PROPERTY_HINT_NONE)) != PROPERTY_HINT_ENUM:
 		return {"kind": "expression", "types": ["int", "float"]}
-	if NUMERIC_FIELDS.get(file, []).has(name) or (file == "environment_actuator" and str(definition.get("default", "")).is_valid_float()):
+	if NUMERIC_FIELDS.get(file, []).has(name):
 		return {"kind": "expression", "types": ["int", "float"]}
 	if file in ["tween_actuator", "tween_animation_2d_actuator"] and name == "target_value":
 		return {"kind": "expression", "types": []}
@@ -165,7 +186,41 @@ static func normalize(value) -> String:
 	return str(value).to_lower().replace(" ", "_")
 
 
+## Scene-wide lookups (node lists, groups, input actions, signals) are the same
+## for every field, so while a "pass" is open (selecting a node, Apply Code) each
+## one is computed once and reused. Outside a pass (typing in one field) nothing
+## is cached, so results are always fresh.
+var _pass_depth := 0
+var _pass_cache: Dictionary = {}
+
+
+func begin_pass() -> void:
+	_pass_depth += 1
+	if _pass_depth == 1:
+		_pass_cache.clear()
+
+
+func end_pass() -> void:
+	_pass_depth = maxi(0, _pass_depth - 1)
+	if _pass_depth == 0:
+		_pass_cache.clear()
+
+
 func candidates(brick, definition: Dictionary, info: Dictionary) -> Array[Dictionary]:
+	var kind := str(info.get("kind", ""))
+	if _pass_depth <= 0 or not (kind in ["node", "input action", "group", "signal"]):
+		return _compute_candidates(brick, definition, info)
+	var key := kind
+	if kind == "node":
+		key += "|%s|%s|%s|%s" % [str(accepted_node_types(brick, definition)), str(definition.get("name", "")) == "area_node_name", str(definition.get("node_picker_scope", "scene")), str(definition.get("node_reference_store", "name"))]
+	elif kind == "signal":
+		key += "|%d" % int(brick.brick_type)
+	if not _pass_cache.has(key):
+		_pass_cache[key] = _compute_candidates(brick, definition, info)
+	return _pass_cache[key]
+
+
+func _compute_candidates(brick, definition: Dictionary, info: Dictionary) -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
 	var name := str(definition.get("name", ""))
 	var kind := str(info.get("kind", ""))
@@ -185,16 +240,20 @@ func candidates(brick, definition: Dictionary, info: Dictionary) -> Array[Dictio
 			add_variable(result, entry, "Local", info.get("types", []))
 		for entry in global:
 			add_variable(result, entry, "Global", info.get("types", []))
-		if not info.get("locals_only", false) and not info.get("logic_only", false) and source:
+		# Ordinary variable fields use the declared Logic Bricks variables above.
+		# Only Get Variable's source field reads arbitrary script/node properties.
+		var reads_source_property: bool = brick.get_script().resource_path.ends_with("get_variable_actuator.gd") and name == "variable_name"
+		if reads_source_property and not info.get("locals_only", false) and not info.get("logic_only", false) and source:
 			var script = source.get_script()
 			if script:
 				for entry in script.get_script_property_list():
+					if str(entry.name).begins_with("_"): continue
 					var type_name: String = VariableUtils.gdscript_type_name_from_variant_type(int(entry.get("type", TYPE_NIL)))
 					if not type_name.is_empty(): add_variable(result, {"name": entry.name, "type": type_name}, "Script", info.get("types", []))
-			if brick.get_script().resource_path.ends_with("get_variable_actuator.gd") and name == "variable_name":
-				for entry in source.get_property_list():
-					var type_name: String = VariableUtils.gdscript_type_name_from_variant_type(int(entry.get("type", TYPE_NIL)))
-					if not type_name.is_empty(): add_variable(result, {"name": entry.name, "type": type_name}, "Property", info.get("types", []))
+			for entry in source.get_property_list():
+				if str(entry.name).begins_with("_"): continue
+				var type_name: String = VariableUtils.gdscript_type_name_from_variant_type(int(entry.get("type", TYPE_NIL)))
+				if not type_name.is_empty(): add_variable(result, {"name": entry.name, "type": type_name}, "Property", info.get("types", []))
 		if source == panel.current_node and not info.get("locals_only", false) and not info.get("logic_only", false):
 			for graph in panel.graph_edit.get_children():
 				if graph.has_meta("brick_data"):
@@ -218,6 +277,8 @@ func candidates(brick, definition: Dictionary, info: Dictionary) -> Array[Dictio
 		for value in properties_ui._collect_project_group_names(): add_name(result, value)
 	elif kind == "signal":
 		collect_signals(scene_root(), brick, result)
+	elif kind == "item":
+		for value in item_names(str(info.get("list", ""))): add_name(result, value)
 	elif kind == "audio bus":
 		for index in AudioServer.bus_count: add_name(result, AudioServer.get_bus_name(index))
 	elif kind == "animation":
@@ -328,6 +389,17 @@ func collect_signals(node: Node, current_brick, result: Array[Dictionary]) -> vo
 			var _props: Dictionary = entry.get("properties", {})
 			add_name(result, str(_props.get("signal_name", _props.get("subject", ""))))
 	for child in node.get_children(): collect_signals(child, current_brick, result)
+
+
+## Item names from an LBItemList file (Inventory bricks). Read fresh each time
+## so items added in the Inspector show up right away.
+static func item_names(list_path: String) -> PackedStringArray:
+	if list_path.is_empty() or not ResourceLoader.exists(list_path):
+		return PackedStringArray()
+	var list = ResourceLoader.load(list_path, "", ResourceLoader.CACHE_MODE_REUSE)
+	if list != null and list.has_method("names"):
+		return list.names()
+	return PackedStringArray()
 
 
 static func add_name(result: Array[Dictionary], value: String) -> void:
@@ -449,7 +521,7 @@ func refresh(data: Dictionary) -> void:
 			data.original = token; data.suggestion = str(match_info.value)
 			data.message = "You typed '%s', but the %s is named '%s'. Capitalization must match." % [token, kind, data.suggestion] if match_info["case"] else "Possible typo: '%s'. Did you mean '%s'?" % [token, data.suggestion]
 			break
-		if kind in ["node", "variable", "input action", "animation", "audio bus", "animation parameter", "animation condition", "animation state"] and not info.get("new", false):
+		if (kind in ["node", "variable", "input action", "animation", "audio bus", "animation parameter", "animation condition", "animation state"] or (kind == "item" and not options.is_empty())) and not info.get("new", false):
 			var exact := false
 			for option in options:
 				if token == str(option.value) or option.get("aliases", []).has(token): exact = true
@@ -457,25 +529,32 @@ func refresh(data: Dictionary) -> void:
 			if not exact:
 				data.message = "'%s' wasn't found among the available %s names." % [token, kind]
 				break
-	var warning: RichTextLabel = data.warning
-	warning.clear()
 	if not str(data.message).is_empty():
-		warning.add_text("⚠ " + str(data.message))
-		if not str(data.suggestion).is_empty():
-			warning.add_text(" ")
-			warning.push_meta("correct")
-			warning.add_text("Use " + str(data.suggestion))
-			warning.pop()
-	warning.visible = not str(data.message).is_empty()
+		_ensure_feedback_ui(data)
+	var warning: RichTextLabel = data.warning
+	if warning != null:
+		warning.clear()
+		if not str(data.message).is_empty():
+			warning.add_text("⚠ " + str(data.message))
+			if not str(data.suggestion).is_empty():
+				warning.add_text(" ")
+				warning.push_meta("correct")
+				warning.add_text("Use " + str(data.suggestion))
+				warning.pop()
+		warning.visible = not str(data.message).is_empty()
 	var choices: VBoxContainer = data.choices
-	for child in choices.get_children():
-		choices.remove_child(child)
-		child.queue_free()
+	if choices != null:
+		for child in choices.get_children():
+			choices.remove_child(child)
+			child.queue_free()
 	var query := identifier_at_caret(edit.text, edit.caret_column) if kind == "expression" else {"value": text}
 	if info.get("multi", false): query = {"value": text.get_slice(",", text.get_slice_count(",") - 1).strip_edges()}
 	var needle := str(query.value)
 	var ranked: Array[Dictionary] = []
-	if not needle.is_empty():
+	# The suggestion list is only shown while this field has focus, and ranking
+	# every option by edit distance is slow, so skip it for unfocused fields
+	# (focus_entered refreshes the field again).
+	if not needle.is_empty() and edit.has_focus():
 		for option in options:
 			var value := str(option.value)
 			if value == needle: continue
@@ -485,6 +564,9 @@ func refresh(data: Dictionary) -> void:
 			elif needle.length() >= 3 and distance(needle.to_lower(), value.to_lower()) <= (1 if needle.length() < 7 else 2): rank = 2
 			if rank < 99: ranked.append({"option": option, "rank": rank})
 	ranked.sort_custom(func(a, b): return a.rank < b.rank if a.rank != b.rank else str(a.option.label).naturalnocasecmp_to(str(b.option.label)) < 0)
+	if not ranked.is_empty():
+		_ensure_feedback_ui(data)
+		choices = data.choices
 	for index in mini(8, ranked.size()):
 		var option: Dictionary = ranked[index].option
 		var button := Button.new()
@@ -495,7 +577,8 @@ func refresh(data: Dictionary) -> void:
 		button.tooltip_text = str(option.label) + "\nInsert exact spelling and capitalization"
 		button.pressed.connect(choose.bind(data, str(option.value), needle))
 		choices.add_child(button)
-	choices.visible = choices.get_child_count() > 0 and edit.has_focus() and not data.dismissed
+	if choices != null:
+		choices.visible = choices.get_child_count() > 0 and edit.has_focus() and not data.dismissed
 	data.graph.reset_size()
 
 
@@ -543,7 +626,9 @@ func fields_in(node: Node) -> Array[Dictionary]:
 
 func warnings_for(graph: GraphNode) -> Array[String]:
 	var messages: Array[String] = []
+	begin_pass()
 	refresh_graph(graph)
+	end_pass()
 	for data in fields_in(graph):
 		if field_active(data) and not str(data.message).is_empty(): messages.append(properties_ui._format_property_name(str(data.definition.name)) + ": " + str(data.message))
 	return messages

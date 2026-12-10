@@ -55,6 +55,31 @@ static func reference_properties(brick_class: String) -> PackedStringArray:
 	return names
 
 
+## Node-reference fields inside record lists (TYPE_ARRAY properties with
+## "item_fields", such as the Dialog action's lines): {property: [field keys]}.
+static func record_reference_fields(brick_class: String) -> Dictionary:
+	var cache_key := brick_class + "::records"
+	if _reference_props_cache.has(cache_key):
+		return _reference_props_cache[cache_key]
+	var fields := {}
+	var script_path := BrickRegistry.get_script_path(brick_class)
+	if not script_path.is_empty():
+		var script = load(script_path)
+		if script and script.can_instantiate():
+			var brick = script.new()
+			for definition in brick.get_property_definitions():
+				if not (definition is Dictionary) or not (definition.get("item_fields") is Array):
+					continue
+				var keys := PackedStringArray()
+				for field in definition["item_fields"]:
+					if field is Dictionary and field.get("node_reference", false):
+						keys.append(str(field.get("key", "")))
+				if not keys.is_empty():
+					fields[str(definition["name"])] = keys
+	_reference_props_cache[cache_key] = fields
+	return fields
+
+
 ## Replaces references to old_name with new_name in the brick data of every
 ## node under scene_root. Returns {"changed": [{node, count}], "skipped": reason}.
 ## Nothing is changed when another node in the scene is still called old_name,
@@ -109,6 +134,23 @@ static func _rename_in_value(value, old_name: String, new_name: String) -> int:
 				if renamed != str(props[prop]):
 					props[prop] = renamed
 					count += 1
+			var record_fields := record_reference_fields(brick_class)
+			for prop in record_fields:
+				var records = props.get(prop, null)
+				if not (records is Array):
+					continue
+				for record in records:
+					if not (record is Dictionary):
+						continue
+					for field_key in record_fields[prop]:
+						if not record.has(field_key):
+							continue
+						var current := str(record[field_key])
+						var prefix := "%" if current.begins_with("%") else ""
+						var renamed := rename_reference(current.trim_prefix("%"), old_name, new_name)
+						if prefix + renamed != current:
+							record[field_key] = prefix + renamed
+							count += 1
 		for key in value:
 			if key != "properties":
 				count += _rename_in_value(value[key], old_name, new_name)

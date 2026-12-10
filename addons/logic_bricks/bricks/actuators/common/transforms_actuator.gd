@@ -97,9 +97,10 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 		return {"actuator_code":"push_warning(\"Transforms Actuator: %s.\")" % ", ".join(errors)}
 
 	var lines: Array[String] = ["# Transforms Actuator", "var _transform_target_%s: Node = self" % label]
+	var member_vars: Array[String] = []
 	if target_mode == "node_name":
-		lines.append("var _transform_root_%s = get_tree().current_scene" % label)
-		lines.append("_transform_target_%s = _transform_root_%s.find_child(\"%s\", true, false) if _transform_root_%s else null" % [label,label,_gd_string(node_name),label])
+		lines.append("_transform_target_%s = _lb_find_target(\"%s\")" % [label,_gd_string(node_name)])
+		_append_target_finder(member_vars)
 	for item in [["position",set_position,position_mode,position_variable],["rotation",set_rotation,rotation_mode,rotation_variable],["scale",set_scale,scale_mode,scale_variable]]:
 		if item[1] and item[2] != "values": _append_variable_lookup(lines, label, item[0], item[3])
 	if set_position and position_mode == "values": lines.append("var _position_value_%s = Vector3(%s, %s, %s)" % [label,_num("position_x",0.0,6),_num("position_y",0.0,6),_num("position_z",0.0,6)])
@@ -111,7 +112,7 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 	_append_node3d(lines,label,use_global,set_position,set_rotation,set_scale,use_tween,duration,position_variable,rotation_variable,scale_variable)
 	lines.append("else:")
 	lines.append("\tpush_warning(\"Transforms Actuator: target was not found or is not a Node2D/Node3D\")")
-	return {"actuator_code":"\n".join(lines)}
+	return {"actuator_code":"\n".join(lines), "member_vars": member_vars}
 
 func _append_variable_lookup(lines:Array[String], label:String, prefix:String, variable_name:String) -> void:
 	lines.append("var _%s_value_%s = null" % [prefix,label])
@@ -147,11 +148,27 @@ func _append_node3d(lines:Array[String], label:String, use_global:bool, sp:bool,
 	if sr:
 		lines.append("\tvar _r3_%s = _rotation_value_%s if _rotation_value_%s is Vector3 else null" % [label,label,label])
 		lines.append("\tif _r3_%s == null: push_warning(\"Transforms Actuator: Rotation variable '%s' must be Vector3\")" % [label,_gd_string(str(rv))])
-		props.append("[\"%s\", _r3_%s]" % ["global_rotation" if use_global else "rotation",label])
 	if ss:
 		lines.append("\tvar _s3_%s = _scale_value_%s if _scale_value_%s is Vector3 else null" % [label,label,label])
 		lines.append("\tif _s3_%s == null: push_warning(\"Transforms Actuator: Scale variable '%s' must be Vector3\")" % [label,_gd_string(str(sv))])
-		props.append("[\"scale\", _s3_%s]" % label)
+	if ss and use_global:
+		# Global scale: build the whole global basis (rotation x scale) so the
+		# result has the requested world-space scale even under a scaled parent.
+		# It also carries the global rotation when both are set.
+		lines.append("\tvar _gb3_%s = null" % label)
+		lines.append("\tif _s3_%s != null:" % label)
+		var rot_basis := "Basis(_transform_target_%s.global_basis.get_rotation_quaternion())" % label
+		if sr:
+			rot_basis = "(Basis.from_euler(_r3_%s) if _r3_%s != null else %s)" % [label, label, rot_basis]
+		lines.append("\t\t_gb3_%s = %s * Basis.from_scale(_s3_%s)" % [label, rot_basis, label])
+		if sr:
+			props.append("[\"global_rotation\", _r3_%s if _gb3_%s == null else null]" % [label, label])
+		props.append("[\"global_basis\", _gb3_%s]" % label)
+	else:
+		if sr:
+			props.append("[\"%s\", _r3_%s]" % ["global_rotation" if use_global else "rotation",label])
+		if ss:
+			props.append("[\"scale\", _s3_%s]" % label)
 	_append_apply(lines,label,props,tween,duration)
 
 func _append_apply(lines:Array[String], label:String, props:Array[String], tween:bool, duration:String) -> void:

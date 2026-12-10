@@ -111,6 +111,11 @@ static func sync_path2d_node(owner_node: Node2D, brick_instance) -> void:
 		path_node.curve.add_point(Vector2.ZERO)
 		path_node.curve.add_point(Vector2(200.0, 0.0))
 
+## The captured Path2D world transform must survive logic state changes.
+func get_kept_member_vars() -> PackedStringArray:
+	return PackedStringArray(["_wp2_path_xform_*"])
+
+
 func generate_code(node: Node, chain_name: String) -> Dictionary:
 	var path_source := str(properties.get("path_source", "node_positions")).to_lower().replace(" ", "_")
 	# Backward compatibility with the first 2D implementation.
@@ -159,10 +164,15 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 			"var %s: float = 0.0" % offset_var,
 			"var _wp2_curve_%s: Curve2D = null" % id,
 			"var _wp2_path_%s: Path2D = null" % id,
+			"var _wp2_path_xform_%s = null  # Transform2D, captured once (kept across states)" % id,
 			"",
 			"func %s() -> void:" % init_func,
 			"\t_wp2_path_%s = get_node_or_null(\"WaypointPath2D\") as Path2D" % id,
 			"\t_wp2_curve_%s = _wp2_path_%s.curve if _wp2_path_%s and _wp2_path_%s.curve else null" % [id,id,id,id],
+			"\t# The Path2D is a child of this moving node: remember where it was in the",
+			"\t# world once, so moving along the path does not drag the path along too.",
+			"\tif _wp2_path_%s and _wp2_path_xform_%s == null:" % [id,id],
+			"\t\t_wp2_path_xform_%s = _wp2_path_%s.global_transform" % [id,id],
 			"\tif _wp2_curve_%s:" % id,
 			"\t\t%s = clampf(%s, 0.0, _wp2_curve_%s.get_baked_length())" % [offset_var,offset_var,id],
 		])
@@ -200,16 +210,16 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 				]
 		lines += [
 			"var _wp2_old_position = global_position",
-			"var _wp2_target = _wp2_path_%s.to_global(_wp2_curve_%s.sample_baked(%s, true))" % [id,id,offset_var],
+			"var _wp2_target: Vector2 = (_wp2_path_xform_%s as Transform2D) * _wp2_curve_%s.sample_baked(%s, true)" % [id,id,offset_var],
 			"var _wp2_delta_position = _wp2_target - global_position",
-			"if self is CharacterBody2D:",
+			"if (self as Node) is CharacterBody2D:",
 			"\tvar _wp2_velocity = _wp2_delta_position / _delta if _delta > 0.0 else Vector2.ZERO",
-			"\t(self as CharacterBody2D).velocity = _wp2_velocity",
+			"\t((self as Node) as CharacterBody2D).velocity = _wp2_velocity",
 			"\tif \"_logic_brick_character_2d_motion_active\" in self:",
 			"\t\tself.set(\"_logic_brick_character_2d_motion_active\", true)",
 			"\t\tself.set(\"_logic_brick_character_2d_target_velocity\", _wp2_velocity)",
 			"\telse:",
-			"\t\t(self as CharacterBody2D).move_and_slide()",
+			"\t\t((self as Node) as CharacterBody2D).move_and_slide()",
 			"else:",
 			"\tglobal_position = _wp2_target",
 		]
@@ -249,14 +259,16 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 			"var _wp2_speed = absf(float(%s))" % speed_expr,
 			"var _wp2_arrival = maxf(0.0, float(%s))" % arrival_expr,
 			"if _wp2_distance > _wp2_arrival:",
-			"\tvar _wp2_velocity = _wp2_delta_position.normalized() * _wp2_speed",
-			"\tif self is CharacterBody2D:",
-			"\t\t(self as CharacterBody2D).velocity = _wp2_velocity",
+			"\t# Never step past the waypoint in one tick (overshoot/oscillation).",
+			"\tvar _wp2_step_speed = minf(_wp2_speed, _wp2_distance / _delta) if _delta > 0.0 else _wp2_speed",
+			"\tvar _wp2_velocity = _wp2_delta_position.normalized() * _wp2_step_speed",
+			"\tif (self as Node) is CharacterBody2D:",
+			"\t\t((self as Node) as CharacterBody2D).velocity = _wp2_velocity",
 			"\t\tif \"_logic_brick_character_2d_motion_active\" in self:",
 			"\t\t\tself.set(\"_logic_brick_character_2d_motion_active\", true)",
 			"\t\t\tself.set(\"_logic_brick_character_2d_target_velocity\", _wp2_velocity)",
 			"\t\telse:",
-			"\t\t\t(self as CharacterBody2D).move_and_slide()",
+			"\t\t\t((self as Node) as CharacterBody2D).move_and_slide()",
 			"\telse:",
 			"\t\tglobal_position = global_position.move_toward(_wp2_target, _wp2_speed * _delta)",
 		]
@@ -266,8 +278,8 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 				"\t\trotation = _wp2_delta_position.angle()",
 			]
 		lines.append("else:")
-		lines.append("\tif self is CharacterBody2D:")
-		lines.append("\t\t(self as CharacterBody2D).velocity = Vector2.ZERO")
+		lines.append("\tif (self as Node) is CharacterBody2D:")
+		lines.append("\t\t((self as Node) as CharacterBody2D).velocity = Vector2.ZERO")
 		lines.append("\t\tif \"_logic_brick_character_2d_motion_active\" in self:")
 		lines.append("\t\t\tself.set(\"_logic_brick_character_2d_motion_active\", true)")
 		lines.append("\t\t\tself.set(\"_logic_brick_character_2d_target_velocity\", Vector2.ZERO)")
@@ -295,4 +307,10 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 					"\t\t%s = true" % done_var,
 				]
 
-	return {"actuator_code":"\n".join(lines),"member_vars":member_vars,"ready_code":ready_code}
+	# The movement runs in its own method: its early `return`s (path done, no
+	# points yet) then end only this action, not the rest of the chain.
+	var run_func := "_wp2_run_%s" % id
+	var run_lines: Array[String] = ["func %s(_delta: float) -> void:" % run_func]
+	for line in lines:
+		run_lines.append("\t" + line)
+	return {"actuator_code":"%s(_delta)" % run_func,"member_vars":member_vars,"ready_code":ready_code,"methods":["\n".join(run_lines)]}

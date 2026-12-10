@@ -15,8 +15,9 @@ func get_brick_info() -> Dictionary:
 		"name": "Progress Bar",
 		"type": "actuator",
 		"category": "UI",
-		"description": "Sets the value, min, or max of a ProgressBar, Slider, or Range UI node.",
-		"menu_order": 110,
+		"description": "Legacy 2D copy of the UI Progress Bar, kept so existing graphs still load. New graphs use Progress Bar in a UI graph.",
+		"menu_order": 9999,
+		"hidden_menu": true,
 		"domain": "2d"
 	}
 
@@ -33,6 +34,8 @@ func _initialize_properties() -> void:
 		"max_value": "100.0",
 		"transition": false,
 		"transition_speed": "5.0",
+		"store_value": false,
+		"store_as": "",
 	}
 
 func get_property_definitions() -> Array:
@@ -48,12 +51,14 @@ func get_property_definitions() -> Array:
 		{"name": "max_value", "type": TYPE_STRING, "default": "100.0"},
 		{"name": "transition", "type": TYPE_BOOL, "default": false},
 		{"name": "transition_speed", "type": TYPE_STRING, "default": "5.0"},
+		{"name": "store_value", "type": TYPE_BOOL, "default": false},
+		{"name": "store_as", "required": true, "required_label": "a variable to store the value in", "required_if": {"store_value": true}, "type": TYPE_STRING, "default": "", "variable_picker": true, "visible_if": {"store_value": true}},
 	]
 
 func get_tooltip_definitions() -> Dictionary:
 	return {
-		"_description": "Sets the value, min, or max of a ProgressBar, HSlider, VSlider, or any Range node found by name anywhere in the current scene tree.",
-		"target_node_name": "Literal Node Name: type the Range node name.\nString Variable: type the name of a String variable that stores the node name.",
+		"_description": "Sets the value, min, or max of a ProgressBar, HSlider, VSlider, or any Range node found by name anywhere in the current scene tree, and can store its current value in a variable.",
+		"target_node_name": "Literal Node Name: use self for this node, or type the Range node name (ProgressBar, Slider...).\nString Variable: type the name of a String variable that stores the node name.",
 		"node_name_source": "Literal Node Name: use Target Node Name directly.\nString Variable: treat Target Node Name as a variable name and read that String at runtime.",
 		"export_node_name": "Literal mode only. Adds an @export String to the generated script so the node name can be edited in the Inspector without exposing a node reference.",
 		"set_value": "Enable to set the current value.",
@@ -64,6 +69,8 @@ func get_tooltip_definitions() -> Dictionary:
 		"max_value": "Maximum value. Accepts a number or variable name.",
 		"transition": "Smoothly lerp the value to the target each frame. Only applies to value, not min/max.",
 		"transition_speed": "Lerp speed. Higher = faster. Accepts a number or variable.",
+		"store_value": "Enable to read the bar's current value into a variable every time this action runs (after any Set Value / Min / Max above). Turn the Set options off to only read the bar.",
+		"store_as": "Variable that receives the bar's current value (a float). Created on this script if it doesn't exist; a global variable not used in this script is written straight to GlobalVars.",
 	}
 
 func generate_code(node: Node, chain_name: String) -> Dictionary:
@@ -78,6 +85,12 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 	var max_value = _expr(properties.get("max_value", "100.0"))
 	var transition = properties.get("transition", false)
 	var speed = _expr(properties.get("transition_speed", "5.0"))
+	var store_value := bool(properties.get("store_value", false))
+	var store_as := str(properties.get("store_as", "")).strip_edges()
+	if store_value:
+		var store_problem := _destination_identifier_problem(store_as)
+		if not store_problem.is_empty():
+			return {"actuator_code": "push_warning(\"Progress Bar: Store As %s.\")" % _gd_string(store_problem)}
 
 	var label = _unique_label(chain_name)
 	var bar_var = "_%s" % label
@@ -85,9 +98,20 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 	var member_vars: Array[String] = []
 	var code_lines: Array[String] = []
 	member_vars.append("var %s: Range = null" % bar_var)
+	# Store As can name a global: if this script doesn't tick it "Use in this
+	# script", write to GlobalVars instead of shadowing it with a local copy.
+	var store_line := ""
+	if store_value:
+		var store_in_globals := _is_project_global_variable(store_as) and not _node_has_logic_variable(node, store_as)
+		if store_in_globals:
+			store_line = "get_node(\"/root/GlobalVars\").set(\"%s\", %s.value)" % [_gd_string(store_as), bar_var]
+		else:
+			store_line = "%s = %s.value" % [store_as, bar_var]
+			if not _node_has_logic_variable(node, store_as):
+				member_vars.append("var %s: float = 0.0" % store_as)
 	if export_node_name and node_name_source != "string_variable":
 		member_vars.append("@export var %s: String = \"%s\"" % [node_name_var, _gd_string(target_node_name)])
-	_append_find_node_helpers(member_vars)
+	_append_local_first_find_helper(member_vars)
 
 	var name_expr = "\"%s\"" % _gd_string(target_node_name)
 	if node_name_source == "string_variable" and not target_node_name.is_empty():
@@ -97,22 +121,35 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 
 	code_lines.append("# Progress Bar Actuator")
 	code_lines.append("var _target_name_%s = %s" % [label, name_expr])
-	code_lines.append("if %s == null or %s.name != _target_name_%s:" % [bar_var, bar_var, label])
-	code_lines.append("\tvar _found_%s = _lb_find_node_in_current_scene(_target_name_%s)" % [label, label])
+	code_lines.append("if not is_instance_valid(%s) or %s.name != _target_name_%s:" % [bar_var, bar_var, label])
+	code_lines.append("\t%s = null  # cleared first so a failed lookup never keeps a stale target" % bar_var)
+	code_lines.append("\tvar _found_%s = self if str(_target_name_%s).strip_edges().to_lower() == \"self\" else _lb_find_target(_target_name_%s)" % [label, label, label])
 	code_lines.append("\tif _found_%s is Range:" % label)
 	code_lines.append("\t\t%s = _found_%s" % [bar_var, label])
 	code_lines.append("\telse:")
 	code_lines.append("\t\t%s = null" % bar_var)
 	code_lines.append("if %s:" % bar_var)
-	if set_min:
+	if set_min and set_max:
+		# Both bounds: order them (min <= max) and widen first so Range never
+		# clamps one new bound against the other's old value.
+		code_lines.append("\tvar _bar_lo_%s = minf(float(%s), float(%s))" % [label, min_value, max_value])
+		code_lines.append("\tvar _bar_hi_%s = maxf(float(%s), float(%s))" % [label, min_value, max_value])
+		code_lines.append("\t%s.max_value = maxf(%s.max_value, _bar_hi_%s)" % [bar_var, bar_var, label])
+		code_lines.append("\t%s.min_value = _bar_lo_%s" % [bar_var, label])
+		code_lines.append("\t%s.max_value = _bar_hi_%s" % [bar_var, label])
+	elif set_min:
 		code_lines.append("\t%s.min_value = %s" % [bar_var, min_value])
-	if set_max:
+	elif set_max:
 		code_lines.append("\t%s.max_value = %s" % [bar_var, max_value])
 	if set_value:
 		if transition:
-			code_lines.append("\t%s.value = lerpf(%s.value, %s, %s * _delta)" % [bar_var, bar_var, value, speed])
+			code_lines.append("\t%s.value = lerpf(%s.value, %s, clampf(%s * _delta, 0.0, 1.0))" % [bar_var, bar_var, value, speed])
 		else:
 			code_lines.append("\t%s.value = %s" % [bar_var, value])
+	if store_value:
+		code_lines.append("\t" + store_line)
+	if not set_value and not set_min and not set_max and not store_value:
+		code_lines.append("\tpass  # Progress Bar: Set Value, Set Min, Set Max and Store Value are all off")
 	code_lines.append("else:")
 	code_lines.append("\tpush_warning(\"Progress Bar Actuator: could not find Range node named '\" + str(_target_name_%s) + \"'\")" % label)
 	return {"actuator_code": "\n".join(code_lines), "member_vars": member_vars}

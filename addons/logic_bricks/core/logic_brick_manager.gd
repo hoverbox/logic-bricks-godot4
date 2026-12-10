@@ -14,7 +14,7 @@ const METADATA_KEY = "logic_bricks"
 const SCHEMA_VERSION_KEY = Migrations.SCHEMA_VERSION_KEY
 const CURRENT_SCHEMA_VERSION = Migrations.CURRENT_SCHEMA_VERSION
 const GLOBAL_VARS_PATH := "res://logic_bricks_global_vars.gd"
-const GLOBAL_VARS_SETTING := "logic_bricks/global_vars"
+const GLOBAL_VARS_SETTING: String = "logic_bricks/global_vars"
 
 ## Code generation markers
 const CODE_START_MARKER = "# === LOGIC BRICKS START ==="
@@ -418,6 +418,9 @@ func _read_global_vars_from_script() -> Array[Dictionary]:
 
 	# get_script_property_list() returns the properties defined directly on the
 	# script (not inherited ones), exactly what we need for global_vars.gd.
+	# One temporary instance is shared and freed afterwards (it is a Node, so
+	# it would otherwise leak once per global on every Apply Code).
+	var tmp: Object = null
 	for prop in script.get_script_property_list():
 		var prop_name: String = prop["name"]
 		if prop_name.is_empty() or prop_name.begins_with("_") or prop_name.begins_with("@"):
@@ -430,13 +433,16 @@ func _read_global_vars_from_script() -> Array[Dictionary]:
 			continue  # Skip non-primitive types (Object refs, Arrays, etc.)
 		# Read the current default value from a temporary instance so we get the
 		# actual initialised value, not just a text representation.
-		var tmp = script.new()
+		if tmp == null:
+			tmp = script.new()
 		var value = tmp.get(prop_name)
 		result.append({
 			"name": prop_name,
 			"type": type_str,
 			"value": str(value) if value != null else VariableUtils.get_default_value_for_variable_type(type_str)
 		})
+	if tmp is Node:
+		tmp.free()
 	return result
 
 
@@ -505,6 +511,14 @@ func _get_variables_code_from_metadata(node: Node) -> String:
 		if var_name.is_empty():
 			continue
 
+		# A name GDScript can't use (return, if...) or one the node already has
+		# (velocity, position...) would stop the whole script from loading.
+		var name_problem := VariableUtils.name_problem(var_name, node.get_class())
+		if not is_global and not name_problem.is_empty():
+			push_warning("Logic Bricks: variable '%s' on '%s' was left out of the script. %s" % [var_name, node.name, name_problem])
+			lines.append("# Variable '%s' left out: %s" % [var_name, name_problem.replace("\n", " ")])
+			continue
+
 		var use_min   = var_data.get("use_min", false)
 		var min_val   = var_data.get("min_val", "0")
 		var use_max   = var_data.get("use_max", false)
@@ -532,6 +546,10 @@ func _get_variables_code_from_metadata(node: Node) -> String:
 			declaration += "var %s: %s = %s" % [var_name, var_type, var_value]
 			lines.append(declaration)
 
+	var local_names: Dictionary = {}
+	for vd in variables_data:
+		if vd is Dictionary and not vd.get("global", false):
+			local_names[VariableUtils.normalize_name_spaces(str(vd.get("name", "")))] = true
 	for var_data in used_globals:
 		var var_name = VariableUtils.normalize_name_spaces(str(var_data.get("name", "")))
 		var var_type = VariableUtils.normalize_type(str(var_data.get("type", "int")), "int")
@@ -541,10 +559,21 @@ func _get_variables_code_from_metadata(node: Node) -> String:
 		var max_val = var_data.get("max_val", "100")
 		if var_name.is_empty():
 			continue
+		# A global named like one of this node's variables or properties
+		# (velocity, position...) would be declared twice and stop the script.
+		var proxy_problem := ""
+		if local_names.has(var_name):
+			proxy_problem = "This node has its own variable called '%s'. Rename one of them." % var_name
+		else:
+			proxy_problem = VariableUtils.name_problem(var_name, node.get_class())
+		if not proxy_problem.is_empty():
+			push_warning("Logic Bricks: global '%s' was left out of the script on '%s'. %s" % [var_name, node.name, proxy_problem])
+			lines.append("# Global '%s' left out: %s" % [var_name, proxy_problem.replace("\n", " ")])
+			continue
 		lines.append("var %s: %s:" % [var_name, var_type])
 		lines.append("	get:")
 		lines.append("		var _gv = get_node_or_null(\"/root/GlobalVars\")")
-		var fallback_value = VariableUtils.to_gdscript_value_literal(VariableUtils.get_default_value_for_variable_type(var_type), var_type)
+		var fallback_value = VariableUtils.to_gdscript_value_literal(var_data.get("value", VariableUtils.get_default_value_for_variable_type(var_type)), var_type)
 		lines.append("		return _gv.get(\"%s\") if _gv and \"%s\" in _gv else %s" % [var_name, var_name, fallback_value])
 		lines.append("	set(val):")
 		lines.append("		var _gv = get_node_or_null(\"/root/GlobalVars\")")
@@ -583,6 +612,18 @@ func _generate_code_for_chains(node: Node, chains: Array, variables_code: String
 	# Add variables code first (if any)
 	if not variables_code.is_empty():
 		code_lines.append(variables_code)
+
+	# A chain that uses a brick from a missing or disabled pack can't run half
+	# way, so it is left out whole; a comment marks where it went. The rest of
+	# the script is generated as usual. (core/outdated_scripts.gd reads these
+	# comments to list scripts that use a missing pack.)
+	var split := _split_missing_pack_chains(chains)
+	chains = split["kept"]
+	for skipped in split["skipped"]:
+		code_lines.append(missing_pack_comment(skipped))
+		push_warning("Logic Bricks: %s: chain \"%s\" skipped. It uses %s from %s, which is not installed or not enabled." % [node.name, skipped["chain"], ", ".join(PackedStringArray(skipped["bricks"])), skipped["pack_name"]])
+	if not split["skipped"].is_empty():
+		code_lines.append("")
 
 	# Runtime -> editor bridge (low-overhead state mirror). Each generated chain
 	# updates one byte of local state. The debugger autoload polls this compact
@@ -875,6 +916,7 @@ func _generate_code_for_chains(node: Node, chains: Array, variables_code: String
 	# Runtime state is emitted only when the graph actually uses named states.
 	if needs_state_runtime:
 		code_lines.append("var _logic_brick_state: String = \"\"")
+		code_lines.append("var _logic_brick_state_change_frame: int = -1")
 		code_lines.append("")
 		code_lines.append("func _logic_brick_init_states() -> void:")
 		if states_data.is_empty():
@@ -887,7 +929,13 @@ func _generate_code_for_chains(node: Node, chains: Array, variables_code: String
 		code_lines.append("		return true")
 		code_lines.append("	if state_id.is_empty():")
 		code_lines.append("		return true")
-		code_lines.append("	return _logic_brick_state == state_id")
+		code_lines.append("	if _logic_brick_state != state_id:")
+		code_lines.append("		return false")
+		# A state's chains start the frame AFTER it is entered (like UPBGE), so
+		# the press that switched states isn't used again by the new state's
+		# chains: one button can pick up and throw, open and close, etc.
+		code_lines.append("	# A state entered this frame starts next frame (one-button toggles work)")
+		code_lines.append("	return _logic_brick_state_change_frame != Engine.get_process_frames()")
 		code_lines.append("")
 		code_lines.append("func _logic_brick_get_state_signature() -> String:")
 		code_lines.append("	return _logic_brick_state")
@@ -895,6 +943,12 @@ func _generate_code_for_chains(node: Node, chains: Array, variables_code: String
 		code_lines.append("func _logic_brick_set_state(new_state: String) -> void:")
 		code_lines.append("\tif _logic_brick_state == new_state:")
 		code_lines.append("\t\treturn")
+		# Input edges remain true for the whole frame, including later chains and
+		# physics callbacks. Do not let the newly entered state reuse that edge.
+		code_lines.append("\tvar frame := Engine.get_process_frames()")
+		code_lines.append("\tif _logic_brick_state_change_frame == frame:")
+		code_lines.append("\t\treturn")
+		code_lines.append("\t_logic_brick_state_change_frame = frame")
 		code_lines.append("\t_logic_brick_state = new_state")
 		if has_actuator_sensor:
 			code_lines.append("\t_actuator_active_flags.clear()")
@@ -1052,14 +1106,29 @@ func _generate_code_for_chains(node: Node, chains: Array, variables_code: String
 		code_lines.append(method)
 		code_lines.append("")
 
-	var generated := _cache_node_lookups("\n".join(code_lines))
+	var generated := _ensure_target_finder(_cache_node_lookups("\n".join(code_lines)))
 	if generated.strip_edges().is_empty():
 		return generated
 	var header := GENERATED_BY_PREFIX + addon_version() + "\n"
+	# The graph backup line is long, so it goes at the end of the block,
+	# out of the way of the code (GraphSnapshot.read() finds it anywhere).
 	var snapshot := GraphSnapshot.line_for(node)
 	if not snapshot.is_empty():
-		header += snapshot + "\n"
+		if not generated.ends_with("\n"):
+			generated += "\n"
+		generated += snapshot + "\n"
 	return header + generated
+
+
+## Bricks call _lb_find_target() (see LogicBrick._append_target_finder()). Most
+## add the helper themselves; this adds it when one forgot, so a brick can never
+## produce a script that calls a lookup helper it does not define.
+func _ensure_target_finder(code: String) -> String:
+	if not code.contains("_lb_find_target(") or code.contains("func _lb_find_target("):
+		return code
+	var finder: Array[String] = []
+	LogicBrick.new()._append_target_finder(finder)
+	return code + "\n" + "\n".join(finder) + "\n"
 
 
 ## First line of every generated block, so an addon update that was not
@@ -1096,9 +1165,10 @@ static func generated_by_version(source: String) -> String:
 	return block.substr(at + GENERATED_BY_PREFIX.length()).get_slice("\n", 0).strip_edges()
 
 
-## Generated code finds nodes by name (find_child(), or the recursive
-## _lb_find_node_in_current_scene() helper). Many bricks do that every time
-## they run, which walks the whole scene tree every frame. This rewrites those
+## Bricks find the nodes they name with _lb_find_target(), which caches its
+## own results. Any remaining find_child() calls (in a brick's own helpers, or
+## a brick that searches a fixed root on purpose) would walk the scene tree
+## every time the brick runs. This rewrites those
 ## calls to cached versions that remember the node found and only search again
 ## when it was freed, left the tree or was renamed. A failed search is retried
 ## every few frames, so nodes spawned later are still found.
@@ -1151,12 +1221,8 @@ func _cache_node_lookups(code: String) -> String:
 	var arg := "(\"(?:[^\"\\\\]|\\\\.)*\"|[A-Za-z_][\\w.]*)"
 	var with_root := RegEx.create_from_string("([A-Za-z_]\\w*(?:\\(\\))?(?:\\.[A-Za-z_]\\w*(?:\\(\\))?)*)\\.find_child\\(" + arg + ",\\s*true,\\s*false\\)")
 	var on_self := RegEx.create_from_string("(?<![\\w.])find_child\\(" + arg + ",\\s*true,\\s*false\\)")
-	var scene_helper := RegEx.create_from_string("(?<!func )(?<![\\w.])_lb_find_node_in_current_scene\\(")
 	var rewritten := _rewrite_lookup_calls(code, with_root, "_lb_find_child_cached($1, $2)")
 	rewritten = _rewrite_lookup_calls(rewritten, on_self, "_lb_find_child_cached(self, $1)")
-	var scene_rewritten := _rewrite_lookup_calls(rewritten, scene_helper, "_lb_find_node_in_current_scene_cached(")
-	var uses_scene_helper := scene_rewritten != rewritten
-	rewritten = scene_rewritten
 	if rewritten == code:
 		return code
 
@@ -1170,7 +1236,11 @@ func _cache_node_lookups(code: String) -> String:
 	lines.append("\tif entry == null:")
 	lines.append("\t\treturn false")
 	lines.append("\tif entry[0] == 0:")
-	lines.append("\t\treturn null if Engine.get_process_frames() < entry[1] else false")
+	# An if/return here, not a ternary: null and false are different types, so a
+	# ternary makes Godot warn "Values of the ternary operator are not mutually compatible".
+	lines.append("\t\tif Engine.get_process_frames() < entry[1]:")
+	lines.append("\t\t\treturn null")
+	lines.append("\t\treturn false")
 	lines.append("\tvar node := instance_from_id(entry[0]) as Node")
 	lines.append("\tif node and node.is_inside_tree() and String(node.name).match(target_name) and (root == null or node == root or root.is_ancestor_of(node)):")
 	lines.append("\t\treturn node")
@@ -1188,14 +1258,6 @@ func _cache_node_lookups(code: String) -> String:
 	lines.append("\tif not (cached is bool):")
 	lines.append("\t\treturn cached")
 	lines.append("\treturn _lb_store_cached_node(key, root.find_child(target_name, true, false))")
-	if uses_scene_helper:
-		lines.append("")
-		lines.append("func _lb_find_node_in_current_scene_cached(target_name: String) -> Node:")
-		lines.append("\tvar key := \"scene/\" + target_name")
-		lines.append("\tvar cached = _lb_cached_node(key, target_name, null)")
-		lines.append("\tif not (cached is bool):")
-		lines.append("\t\treturn cached")
-		lines.append("\treturn _lb_store_cached_node(key, _lb_find_node_in_current_scene(target_name))")
 	lines.append("")
 	return "\n".join(lines)
 
@@ -1307,6 +1369,7 @@ func _generate_chain_function(node: Node, chain: Dictionary, has_actuator_sensor
 	# Generate controller code
 	lines.append("\t")
 	lines.append("\t# Controller logic")
+	var script_controller_handled := false
 	if controller_data:
 		lines.append("\t" + _brick_sync_begin(controller_data, "controller"))
 		var controller_brick = _instantiate_brick(controller_data)
@@ -1323,7 +1386,11 @@ func _generate_chain_function(node: Node, chain: Dictionary, has_actuator_sensor
 				lines.append("\t# Script Controller — custom code")
 				lines.append("\tif controller_active:")
 				lines.append(controller_brick.get_script_body(chain_name))
-				if has_actuator_sensor:
+				# Actuators wired to a Script Controller run after the script, like
+				# on any other controller (the shared actuator code below).
+				if not actuators.is_empty():
+					script_controller_handled = true
+				elif has_actuator_sensor:
 					lines.append("\t")
 					lines.append("\t# Actuator Sensor flags")
 					for actuator_data in actuators:
@@ -1333,23 +1400,25 @@ func _generate_chain_function(node: Node, chain: Dictionary, has_actuator_sensor
 							lines.append("\t\t_actuator_active_flags[\"%s\"] = true" % str(inst_name).c_escape())
 							lines.append("\telse:")
 							lines.append("\t\t_actuator_active_flags[\"%s\"] = false" % str(inst_name).c_escape())
-				return "\n".join(lines)
+				if not script_controller_handled:
+					return "\n".join(lines)
 
-			# ── Standard Controller ─────────────────────────────────────────────
-			# Determine logic mode from properties, fall back to class name for legacy bricks
-			var logic_mode = "and"
-			if controller_brick.properties.has("logic_mode"):
-				logic_mode = controller_brick.properties.get("logic_mode", "and")
-				if typeof(logic_mode) == TYPE_STRING:
-					logic_mode = logic_mode.to_lower()
-			elif controller_data["type"] == "ANDController":
-				logic_mode = "and"
+			if not script_controller_handled:
+				# ── Standard Controller ─────────────────────────────────────────────
+				# Determine logic mode from properties, fall back to class name for legacy bricks
+				var logic_mode = "and"
+				if controller_brick.properties.has("logic_mode"):
+					logic_mode = controller_brick.properties.get("logic_mode", "and")
+					if typeof(logic_mode) == TYPE_STRING:
+						logic_mode = logic_mode.to_lower()
+				elif controller_data["type"] == "ANDController":
+					logic_mode = "and"
 
-			if sensor_vars.size() > 0:
-				var condition = _controller_condition_from_vars(logic_mode, sensor_vars)
-				lines.append("\tvar controller_active = " + condition)
-			else:
-				lines.append("\tvar controller_active = true")
+				if sensor_vars.size() > 0:
+					var condition = _controller_condition_from_vars(logic_mode, sensor_vars)
+					lines.append("\tvar controller_active = " + condition)
+				else:
+					lines.append("\tvar controller_active = true")
 	else:
 		# No controller - default to AND logic. State gating already happened above.
 		if sensor_vars.size() > 0:
@@ -1357,11 +1426,11 @@ func _generate_chain_function(node: Node, chain: Dictionary, has_actuator_sensor
 		else:
 			lines.append("\tvar controller_active = true")
 
-	if debug_chain_index >= 0:
+	if debug_chain_index >= 0 and not script_controller_handled:
 		lines.append("\tif _logic_bricks_debug_enabled and controller_active:")
 		lines.append("\t\t_logic_bricks_debug_chain_states[%d] = 1" % debug_chain_index)
 
-	if controller_data:
+	if controller_data and not script_controller_handled:
 		lines.append("\t" + _brick_sync_end(controller_data))
 
 	# Generate actuator code for ALL actuators
@@ -1415,8 +1484,11 @@ func _generate_chain_function(node: Node, chain: Dictionary, has_actuator_sensor
 						lines.append("\t\t" + il)
 
 		# If all actuators produced empty code, treat as incomplete — skip entirely
+		# (a Script Controller chain still runs its script).
 		if actuator_lines_written == 0:
-			return ""
+			if not script_controller_handled:
+				return ""
+			lines.append("\t\tpass")
 
 	# Write active flags for any named actuators so the Actuator Sensor can read them.
 	# Flags are written both when active (true) and when not (false) so the sensor
@@ -1581,7 +1653,10 @@ func _uniquify_generated_local_vars(code: String, suffix: String, keep_names: Ar
 		return code
 
 	var declarations := RegEx.new()
-	declarations.compile("\\bvar\\s+([A-Za-z_][A-Za-z0-9_]*)")
+	# Only real declarations: "var" before any "#" on its line, followed by
+	# spaces/tabs (not a newline). Otherwise a comment such as "... typed var"
+	# would capture the first word of the NEXT line (e.g. "match") and rename it.
+	declarations.compile("(?m)^[^#\\n]*?\\bvar[ \\t]+([A-Za-z_][A-Za-z0-9_]*)")
 
 	var replacements: Dictionary = {}
 	for result in declarations.search_all(code):
@@ -1623,6 +1698,84 @@ func _collect_sensor_generation_entries_from_controller_inputs(controller_inputs
 				"fallback_var": "%s_sensor_%d_active" % [controller_prefix, sensor_index]
 			})
 		_collect_sensor_generation_entries_from_controller_inputs(controller_tree.get("controller_inputs", []), entries, "%s_controller" % controller_prefix)
+
+
+## Start of the comment Apply Code writes for a chain skipped because of a
+## missing pack. Format (read back by core/outdated_scripts.gd):
+##   # Missing pack: <name> (<id>) | chain "<chain>" skipped (<bricks>) | <url>
+const MISSING_PACK_PREFIX := "# Missing pack: "
+
+
+static func missing_pack_comment(skipped: Dictionary) -> String:
+	return "%s%s (%s) | chain \"%s\" skipped (%s) | %s" % [
+		MISSING_PACK_PREFIX,
+		str(skipped.get("pack_name", "")).replace("|", "/").replace("\n", " "),
+		skipped.get("pack_id", ""),
+		str(skipped.get("chain", "")).replace("\n", " "),
+		", ".join(PackedStringArray(skipped.get("bricks", []))).replace("|", "/"),
+		str(skipped.get("url", "")).replace("\n", " "),
+	]
+
+
+## {"kept": chains that can be generated, "skipped": [{"chain", "pack_id",
+## "pack_name", "url", "bricks"}]}. A chain is skipped when any of its bricks
+## has a pack class ("pack_id:Class") that is not registered right now.
+func _split_missing_pack_chains(chains: Array) -> Dictionary:
+	var kept: Array = []
+	var skipped: Array = []
+	for chain in chains:
+		var missing: Array = []
+		for brick_data in _all_bricks_in_chain(chain):
+			var brick_class := str(brick_data.get("type", ""))
+			if BrickRegistry.is_pack_class(brick_class) and BrickRegistry.get_script_path(brick_class).is_empty():
+				missing.append(brick_data)
+		if missing.is_empty():
+			kept.append(chain)
+			continue
+		var first: Dictionary = missing[0]
+		var pack = first.get("pack", {})
+		if not (pack is Dictionary):
+			pack = {}
+		var pack_id := str(pack.get("id", str(first.get("type", "")).get_slice(":", 0)))
+		var names: Array = []
+		for brick_data in missing:
+			var cls := str(brick_data.get("type", ""))
+			var label := BrickRegistry._display_name_from_class(cls.get_slice(":", cls.get_slice_count(":") - 1))
+			if not names.has(label):
+				names.append(label)
+		skipped.append({
+			"chain": str(chain.get("name", "")),
+			"pack_id": pack_id,
+			"pack_name": str(pack.get("name", pack_id)),
+			"url": str(pack.get("url", "")),
+			"bricks": names,
+		})
+	return {"kept": kept, "skipped": skipped}
+
+
+## Every brick dictionary in a chain: sensors (also nested under controller
+## inputs), controllers in either saved shape, and actuators.
+func _all_bricks_in_chain(chain: Dictionary) -> Array:
+	var bricks: Array = _collect_all_sensors_for_chain(chain)
+	for controller_data in chain.get("controllers", []):
+		if controller_data is Dictionary:
+			bricks.append(controller_data)
+	if chain.get("controller") is Dictionary:
+		bricks.append(chain["controller"])
+	_collect_controllers_from_inputs(chain.get("controller_inputs", []), bricks)
+	for actuator_data in chain.get("actuators", []):
+		if actuator_data is Dictionary:
+			bricks.append(actuator_data)
+	return bricks
+
+
+func _collect_controllers_from_inputs(controller_inputs: Array, out: Array) -> void:
+	for tree in controller_inputs:
+		if not (tree is Dictionary):
+			continue
+		if tree.get("controller") is Dictionary:
+			out.append(tree["controller"])
+		_collect_controllers_from_inputs(tree.get("controller_inputs", []), out)
 
 
 func _collect_all_sensors_for_chain(chain: Dictionary) -> Array:
@@ -1736,19 +1889,31 @@ func _chain_needs_physics_process(chain: Dictionary) -> bool:
 	var sensors = _collect_all_sensors_for_chain(chain)
 	for sensor_data in sensors:
 		var sensor_type = sensor_data.get("type", "")
-		if sensor_type in ["PhysicsSensor", "Physics2DSensor"]:
+		if sensor_type in ["PhysicsSensor", "Physics2DSensor", "CheckpointSensor"]:
 			return true
 
 	var actuators = chain.get("actuators", [])
 	for actuator_data in actuators:
 		var brick_type = actuator_data.get("type", "")
+		# Move Towards sets body velocity, so every behaviour must run in the same
+		# physics tick as Character Physics (friction, move_and_slide). In
+		# _process the next physics tick's friction ate part of the speed.
+		if brick_type in ["MoveTowardsActuator", "MoveTowards2DActuator"]:
+			return true
 		# Mouse Look rotates Node3D transforms. Run it in the same physics tick
 		# as CharacterBody movement to avoid interpolation/camera jitter.
 		if brick_type == "MouseActuator":
 			var mouse_mode = str(actuator_data.get("properties", {}).get("mode", "cursor_visibility")).to_lower().replace(" ", "_")
 			if mouse_mode == "mouse_look":
 				return true
-		if brick_type in ["SurfaceAttachmentActuator", "ForceActuator", "TorqueActuator", "ImpulseActuator", "LinearVelocityActuator", "SoftBodyPointForceActuator", "SoftBodyPointImpulseActuator", "CharacterActuator", "GravityActuator", "JumpActuator", "WaypointPathActuator", "WaypointPath2DActuator", "Force2DActuator", "Impulse2DActuator", "LinearVelocity2DActuator", "Character2DActuator", "Gravity2DActuator", "Jump2DActuator", "SaveLoad2DActuator", "SmoothFollowCameraActuator"]:
+		# Joystick Look is the controller version of Mouse Look: same physics tick.
+		if brick_type == "JoystickLookActuator":
+			return true
+		# Line Between with Constrain is a rope: it changes body velocity and
+		# position, so it runs in the same physics tick as Character Physics.
+		if brick_type == "LineBetweenActuator" and actuator_data.get("properties", {}).get("constrain", false) == true:
+			return true
+		if brick_type in ["SurfaceAttachmentActuator", "ForceActuator", "TorqueActuator", "ImpulseActuator", "LinearVelocityActuator", "SoftBodyPointForceActuator", "SoftBodyPointImpulseActuator", "CharacterActuator", "GravityActuator", "JumpActuator", "WaypointPathActuator", "WaypointPath2DActuator", "Force2DActuator", "Impulse2DActuator", "LinearVelocity2DActuator", "Character2DActuator", "Gravity2DActuator", "Jump2DActuator", "SaveLoad2DActuator", "SmoothFollowCameraActuator", "KnockbackActuator", "Knockback2DActuator", "LockOnActuator", "VehiclePhysicsActuator"]:
 			return true
 		if brick_type == "MotionActuator" or brick_type == "Motion2DActuator":
 			var props = actuator_data.get("properties", {})
@@ -1795,7 +1960,11 @@ func _logic_brick_actuator_requires_physics(actuator_data: Dictionary) -> bool:
 	var brick_type = actuator_data.get("type", "")
 	if brick_type == "MouseActuator":
 		return str(actuator_data.get("properties", {}).get("mode", "cursor_visibility")).to_lower().replace(" ", "_") == "mouse_look"
-	if brick_type in ["SurfaceAttachmentActuator", "ForceActuator", "TorqueActuator", "ImpulseActuator", "LinearVelocityActuator", "CharacterActuator", "GravityActuator", "JumpActuator", "WaypointPathActuator", "WaypointPath2DActuator", "Force2DActuator", "Impulse2DActuator", "LinearVelocity2DActuator", "Character2DActuator", "Gravity2DActuator", "Jump2DActuator", "SaveLoad2DActuator"]:
+	if brick_type == "JoystickLookActuator":
+		return true
+	if brick_type == "LineBetweenActuator":
+		return actuator_data.get("properties", {}).get("constrain", false) == true
+	if brick_type in ["MoveTowardsActuator", "MoveTowards2DActuator", "SurfaceAttachmentActuator", "ForceActuator", "TorqueActuator", "ImpulseActuator", "LinearVelocityActuator", "CharacterActuator", "GravityActuator", "JumpActuator", "WaypointPathActuator", "WaypointPath2DActuator", "Force2DActuator", "Impulse2DActuator", "LinearVelocity2DActuator", "Character2DActuator", "Gravity2DActuator", "Jump2DActuator", "SaveLoad2DActuator", "KnockbackActuator", "Knockback2DActuator", "VehiclePhysicsActuator"]:
 		return true
 	if brick_type == "MotionActuator" or brick_type == "Motion2DActuator":
 		var props = actuator_data.get("properties", {})
@@ -1820,7 +1989,6 @@ func _logic_brick_actuator_is_timing_sensitive_non_physics(brick_type: String) -
 		"AnimationTreeActuator",
 		"Audio2DActuator",
 		"CameraZoomActuator",
-		"EnvironmentActuator",
 		"GameActuator",
 		"HitStopActuator",
 		"MusicActuator",
@@ -1842,7 +2010,10 @@ func _instantiate_brick(brick_data: Dictionary) -> LogicBrick:
 	var brick_script_path = _get_brick_script_path(brick_type)
 
 	if brick_script_path.is_empty():
-		push_error("Logic Bricks: Unknown brick type: " + brick_type)
+		# A brick from a missing pack is expected (its chain is skipped); only
+		# an unknown core class is an error.
+		if not BrickRegistry.is_pack_class(str(brick_type)):
+			push_error("Logic Bricks: Unknown brick type: " + brick_type)
 		return null
 
 	var brick_script = load(brick_script_path)
@@ -2354,6 +2525,11 @@ func _member_var_to_reset(member_var_line: String) -> String:
 	if ": PackedScene" in member_var_line:
 		return ""
 
+	# Brick pack runtime helpers (LogicBrick._append_pack_runtime()) hold a
+	# loaded script, not game state.
+	if member_var_line.begins_with("var _lb_rt_"):
+		return ""
+
 	# Check there's a "=" to split on
 	var eq_pos = member_var_line.find("=")
 	if eq_pos == -1:
@@ -2367,8 +2543,13 @@ func _member_var_to_reset(member_var_line: String) -> String:
 	if comment_pos != -1:
 		default_val = default_val.substr(0, comment_pos).strip_edges()
 
-	# Extract variable name: "var _foo: float = ..." or "var _foo = ..."
+	# Extract variable name: "var _foo: float = ..." or "var _foo = ...".
+	# Only a ":" before the "=" is a type; one in the value ("res://...",
+	# {"a": 1}) is not.
 	var colon_pos = after_var.find(":")
+	var after_eq_pos = after_var.find("=")
+	if colon_pos != -1 and after_eq_pos != -1 and colon_pos > after_eq_pos:
+		colon_pos = -1
 	var var_name = ""
 	if colon_pos != -1:
 		var_name = after_var.substr(0, colon_pos).strip_edges()

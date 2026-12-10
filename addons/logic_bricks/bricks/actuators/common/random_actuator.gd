@@ -199,6 +199,10 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 	var regex = RegEx.new()
 	regex.compile("[^a-zA-Z0-9_]")
 	sanitized_name = regex.sub(sanitized_name, "", true)
+	var name_problem := _destination_identifier_problem(var_name)
+	if not name_problem.is_empty():
+		# Writing to a rewritten name would silently target another variable.
+		return {"actuator_code": "push_warning(\"Random Actuator: variable name %s\")" % _gd_string(name_problem)}
 
 	var code_lines: Array[String] = []
 	var member_vars: Array[String] = []
@@ -261,11 +265,15 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 			code_lines.append("# Poisson distribution (approximate using exponential)")
 			code_lines.append("var _poisson_sum = 0")
 			code_lines.append("var _poisson_product = 1.0")
-			code_lines.append("var _poisson_threshold = exp(-%s)" % lambda_val)
+			code_lines.append("var _poisson_lambda = %s" % lambda_val)
+			code_lines.append("if _poisson_lambda < 0.0:")
+			code_lines.append("\tpush_warning(\"Random Actuator: Poisson lambda must be 0 or more\")")
+			code_lines.append("\t_poisson_lambda = 0.0")
+			code_lines.append("var _poisson_threshold = exp(-_poisson_lambda)")
 			code_lines.append("while _poisson_product > _poisson_threshold:")
 			code_lines.append("\t_poisson_sum += 1")
 			code_lines.append("\t_poisson_product *= %s.randf()" % rng_var)
-			code_lines.append("self.%s = _poisson_sum - 1" % sanitized_name)
+			code_lines.append("self.%s = maxi(0, _poisson_sum - 1)  # lambda 0 always gives 0" % sanitized_name)
 			if not debug_code.is_empty():
 				code_lines.append("print(\"%s - Set %s = %%d\" %% self.%s)" % [_gd_string(str(debug_msg)), _gd_string(str(sanitized_name)), sanitized_name])
 
@@ -286,7 +294,7 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 			var mean := _num("float_mean", 0.0)
 			var stddev := _num("float_stddev", 1.0)
 			code_lines.append("# Normal distribution using Box-Muller transform")
-			code_lines.append("var _u1 = %s.randf()" % rng_var)
+			code_lines.append("var _u1 = maxf(%s.randf(), 1e-12)  # log(0) would be -INF" % rng_var)
 			code_lines.append("var _u2 = %s.randf()" % rng_var)
 			code_lines.append("var _z0 = sqrt(-2.0 * log(_u1)) * cos(2.0 * PI * _u2)")
 			code_lines.append("self.%s = %s + %s * _z0" % [sanitized_name, mean, stddev])
@@ -297,7 +305,11 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 			var lambda_exp := _num("float_lambda", 1.0)
 			code_lines.append("# Negative exponential distribution")
 			code_lines.append("var _uniform = %s.randf()" % rng_var)
-			code_lines.append("self.%s = -log(1.0 - _uniform) / %s" % [sanitized_name, lambda_exp])
+			code_lines.append("var _exp_lambda = %s" % lambda_exp)
+			code_lines.append("if _exp_lambda <= 0.0:")
+			code_lines.append("\tpush_warning(\"Random Actuator: exponential lambda must be greater than 0\")")
+			code_lines.append("else:")
+			code_lines.append("\tself.%s = -log(maxf(1.0 - _uniform, 1e-12)) / _exp_lambda" % sanitized_name)
 			if not debug_code.is_empty():
 				code_lines.append("print(\"%s - Set %s = %%0.3f\" %% self.%s)" % [_gd_string(str(debug_msg)), _gd_string(str(sanitized_name)), sanitized_name])
 

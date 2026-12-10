@@ -4,6 +4,10 @@ extends "res://addons/logic_bricks/core/logic_brick.gd"
 ## Teleport 2D Actuator - Instantly sets position to a target node or coordinates
 ## Useful for respawning, portals, checkpoints, and warping
 ## The target node is found by typed node name
+## Scene Entry Point mode moves to the node named by the Scene action's Entry Point,
+## once, when the scene starts (see runtime/world_state.gd).
+
+const RUNTIME_CONST := "const LBWorld = preload(\"res://addons/logic_bricks/runtime/world_state.gd\")"
 
 
 func get_brick_info() -> Dictionary:
@@ -31,6 +35,7 @@ func _initialize_properties() -> void:
 		"y": 0.0,
 		"vector_variable": "",
 		"clear_velocity": true,
+		"move_camera": true,
 	}
 
 
@@ -40,24 +45,27 @@ func get_property_definitions() -> Array:
 			"name": "target_node_name", "required": true, "required_label": "a target node name", "required_if": {"mode": "target_node"},
 			"type": TYPE_STRING,
 			"default": "Target",
-			"placeholder": "Target Node2D node name"
+			"placeholder": "Target Node2D node name",
+			"visible_if": {"mode": "target_node"}
 		},
 		{
 			"name": "mode",
 			"type": TYPE_STRING,
 			"hint": PROPERTY_HINT_ENUM,
-			"hint_string": "Target Node,Coordinates,Vector Variable",
+			"hint_string": "Target Node,Coordinates,Vector Variable,Scene Entry Point",
 			"default": "target_node"
 		},
 		{
 			"name": "x",
 			"type": TYPE_FLOAT,
-			"default": 0.0
+			"default": 0.0,
+			"visible_if": {"mode": "coordinates"}
 		},
 		{
 			"name": "y",
 			"type": TYPE_FLOAT,
-			"default": 0.0
+			"default": 0.0,
+			"visible_if": {"mode": "coordinates"}
 		},
 		{
 			"name": "vector_variable", "required": true, "required_label": "a Vector2 variable", "required_if": {"mode": "vector_variable"},
@@ -68,7 +76,14 @@ func get_property_definitions() -> Array:
 		{
 			"name": "clear_velocity",
 			"type": TYPE_BOOL,
-			"default": true
+			"default": true,
+			"visible_if": {"mode": ["target_node", "coordinates", "vector_variable"]}
+		},
+		{
+			"name": "move_camera",
+			"type": TYPE_BOOL,
+			"default": true,
+			"visible_if": {"mode": "scene_entry_point"}
 		},
 	]
 
@@ -77,8 +92,9 @@ func get_tooltip_definitions() -> Dictionary:
 	return {
 		"_description": "Instantly sets position to a target Node2D or coordinates.\nUseful for respawning, portals, checkpoints, and spawn points.",
 		"target_node_name": "The name of the Node2D to teleport to when using Target Node mode.",
-		"mode": "Target Node: teleport to another Node2D's position\nCoordinates: teleport to specific X/Y values",
-		"clear_velocity": "Clears velocity and linear_velocity after teleporting so the object does not carry momentum through the teleport."
+		"mode": "Target Node: teleport to another Node2D's position\nCoordinates: teleport to specific X/Y values\nVector Variable: teleport to a Vector2 variable\nScene Entry Point: when the scene starts, move to the node named by the Scene action's Entry Point. Trigger it with Always; it only moves once. If the scene was started without an entry point, the node stays where it was placed.",
+		"clear_velocity": "Clears velocity and linear_velocity after teleporting so the object does not carry momentum through the teleport.",
+		"move_camera": "Also move the current Camera2D by the same distance and skip its smoothing, so it doesn't glide across the level.\nTurn off for fixed cameras that should stay where they are."
 	}
 
 
@@ -91,14 +107,9 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 	if typeof(mode) == TYPE_STRING:
 		mode = mode.to_lower().replace(" ", "_")
 
-	# Use instance name if set, otherwise use brick name, sanitized for use as a variable
-	var _export_label = instance_name if not instance_name.is_empty() else brick_name
-	_export_label = _export_label.to_lower().replace(" ", "_")
-	var _regex = RegEx.new()
-	_regex.compile("[^a-z0-9_]")
-	_export_label = _regex.sub(_export_label, "", true)
-	if _export_label.is_empty():
-		_export_label = chain_name
+	# Instance name if set; otherwise unique per chain slot, so two unnamed
+	# Teleport actions never share (and fight over) one cached target.
+	var _export_label = _action_member_base("teleport_2d", chain_name)
 
 	var teleport_target_var = "_%s" % _export_label
 	var member_vars: Array[String] = []
@@ -114,14 +125,16 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 			code_lines.append("if _node_name_%s.is_empty():" % chain_name)
 			code_lines.append("\tpush_warning(\"Teleport 2D Actuator: No node name set\")")
 			code_lines.append("\t" + teleport_target_var + " = null")
-			code_lines.append("elif " + teleport_target_var + " == null or " + teleport_target_var + ".name != _node_name_%s:" % chain_name)
-			code_lines.append("\tvar _found_node_%s = _lb_find_node_in_current_scene(_node_name_%s)" % [chain_name, chain_name])
+			code_lines.append("elif not is_instance_valid(" + teleport_target_var + ") or " + teleport_target_var + ".name != _node_name_%s:" % chain_name)
+			code_lines.append("\t" + teleport_target_var + " = null  # cleared first so a failed lookup never keeps a stale target")
+			code_lines.append("\tvar _found_node_%s = _lb_find_target(_node_name_%s)" % [chain_name, chain_name])
 			code_lines.append("\tif _found_node_%s is Node2D:" % chain_name)
 			code_lines.append("\t\t" + teleport_target_var + " = _found_node_%s" % chain_name)
 			code_lines.append("\telif _found_node_%s:" % chain_name)
 			code_lines.append("\t\tpush_warning(\"Teleport 2D Actuator: node '\" + str(_node_name_%s) + \"' is not a Node2D\")" % chain_name)
 			code_lines.append("if %s:" % teleport_target_var)
 			code_lines.append("\tglobal_position = %s.global_position" % teleport_target_var)
+			code_lines.append("\treset_physics_interpolation()  # draw the jump instantly, not as a streak")
 			if clear_velocity:
 				_append_clear_velocity_code(code_lines, "\t")
 			code_lines.append("else:")
@@ -130,6 +143,7 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 		"coordinates":
 			code_lines.append("# Teleport 2D to coordinates")
 			code_lines.append("global_position = Vector2(%s, %s)" % [_num("x"), _num("y")])
+			code_lines.append("reset_physics_interpolation()  # draw the jump instantly, not as a streak")
 			if clear_velocity:
 				_append_clear_velocity_code(code_lines)
 
@@ -147,10 +161,17 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 			code_lines.append("\t\t_teleport_value = _teleport_globals.get(\"%s\")" % _gd_string(str(vector_variable)))
 			code_lines.append("if _teleport_value is Vector2:")
 			code_lines.append("\tglobal_position = _teleport_value")
+			code_lines.append("\treset_physics_interpolation()  # draw the jump instantly, not as a streak")
 			if clear_velocity:
 				_append_clear_velocity_code(code_lines, "\t")
 			code_lines.append("else:")
 			code_lines.append("\tpush_warning(\"Teleport 2D Actuator: variable '%s' was not found or is not a Vector2\")" % _gd_string(str(vector_variable)))
+
+		"scene_entry_point":
+			member_vars.append(RUNTIME_CONST)
+			code_lines.append("# Move to the entry point chosen by the Scene action that loaded this scene.")
+			code_lines.append("# Only happens once; with no entry point this node stays where it was placed.")
+			code_lines.append("LBWorld.move_to_entry_point(self, false, %s)" % str(bool(properties.get("move_camera", true))).to_lower())
 
 		_:
 			code_lines.append("pass  # Unknown teleport 2D mode")
@@ -166,3 +187,4 @@ func _append_clear_velocity_code(code_lines: Array[String], indent: String = "")
 	code_lines.append(indent + "\tset(\"velocity\", Vector2.ZERO)")
 	code_lines.append(indent + "if get(\"linear_velocity\") is Vector2:")
 	code_lines.append(indent + "\tset(\"linear_velocity\", Vector2.ZERO)")
+	code_lines.append(indent + "\tset(\"angular_velocity\", 0.0)")

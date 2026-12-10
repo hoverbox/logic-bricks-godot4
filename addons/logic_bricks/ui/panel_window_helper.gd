@@ -125,6 +125,8 @@ func _on_popout_pressed() -> void:
 
 
 func _popout_window_open() -> void:
+	# Hidden kept graphs would all have to move to the new window too.
+	panel._graph_cache.clear()
 	# Create the floating window
 	panel._popout_window = Window.new()
 	panel._popout_window.title = "Logic Bricks"
@@ -132,6 +134,7 @@ func _popout_window_open() -> void:
 	panel._popout_window.wrap_controls = true
 	panel._popout_window.min_size = Vector2i(640, 400)
 	panel._popout_window.close_requested.connect(_dock_window)
+	panel._popout_window.window_input.connect(panel._on_save_shortcut_input.bind(panel._popout_window))
 
 	# Root container inside the window (mirrors the bottom panel VBox structure)
 	var win_root = VBoxContainer.new()
@@ -181,6 +184,7 @@ func _popout_window_open() -> void:
 func _dock_window() -> void:
 	if not panel._popout_window:
 		return
+	panel._graph_cache.clear()
 
 	# Retrieve the window's hsplit so we can restore split_offset
 	var win_root = panel._popout_window.get_child(0) if panel._popout_window.get_child_count() > 0 else null

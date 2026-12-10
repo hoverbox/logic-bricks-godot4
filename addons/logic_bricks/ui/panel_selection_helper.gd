@@ -2,6 +2,7 @@
 extends RefCounted
 
 var panel = null
+var _menu_built_domain := "<none>"
 
 
 func setup(owner_panel) -> void:
@@ -18,15 +19,23 @@ func set_selected_node(node: Node) -> void:
 	panel._instance_override = false
 	hide_instance_panel()
 
+	# Only save when the graph on screen is this node's. (After selecting an
+	# unsupported or instanced node the graph holds no bricks of that node, and
+	# saving would write another node's bricks - or an empty graph - onto it.)
+	var saved := false
 	panel._suppress_dirty_mark = true
-	if panel.current_node and not is_part_of_instance(panel.current_node):
+	if panel.current_node and not is_part_of_instance(panel.current_node) and panel._graph_loaded_for == panel.current_node:
 		panel._save_graph_to_metadata()
 		panel._frames_helper.save_frames_to_metadata(panel)
+		saved = true
 	panel._suppress_dirty_mark = false
 
 	panel._clear_all_apply_warnings()
 	panel._apply_validation_active = false
 	panel._clear_unapplied_changes()
+	# Keep this node's bricks so selecting it again doesn't rebuild them.
+	if saved:
+		panel._graph_cache.keep_current(panel.current_node)
 	panel.current_node = node
 	panel._states_helper.view_state_id = ""
 	if panel.current_node and panel.manager:
@@ -37,6 +46,8 @@ func set_selected_node(node: Node) -> void:
 func update_ui() -> void:
 	if not is_instance_valid(panel.node_info_label) or not is_instance_valid(panel.graph_edit):
 		return
+	# Set again once this node's graph is loaded below.
+	panel._graph_loaded_for = null
 	panel.node_info_label.remove_theme_color_override("font_color")
 	hide_script_required_overlay()
 
@@ -55,7 +66,11 @@ func update_ui() -> void:
 
 	if not is_supported_node(panel.current_node):
 		panel.current_brick_domain = ""
-		panel.node_info_label.text = "Unsupported node type: %s - Use a Node3D, Node2D, or UI Control node" % panel.current_node.get_class()
+		if panel.current_node is CanvasLayer:
+			# UI Builder scenes start with a CanvasLayer; the UI itself is the Control inside it.
+			panel.node_info_label.text = "A CanvasLayer can't hold Logic Bricks - select the Control inside it (in UI Builder scenes, the Root node)"
+		else:
+			panel.node_info_label.text = "Unsupported node type: %s - Use a Node3D, Node2D, or UI Control node" % panel.current_node.get_class()
 		panel.graph_edit.visible = false
 		panel._apply_side_panel_visibility()
 		if panel._toolbar:
@@ -90,7 +105,11 @@ func update_ui() -> void:
 	hide_instance_panel()
 
 	panel.current_brick_domain = get_selected_node_domain()
-	panel._refresh_add_menu_from_registry(false)
+	# The Add menus only depend on the node's domain (3D / 2D / UI), so rebuild
+	# them when that changes instead of on every click.
+	if panel.current_brick_domain != _menu_built_domain:
+		panel._refresh_add_menu_from_registry(false)
+		_menu_built_domain = panel.current_brick_domain
 
 	if panel.current_node.get_script() == null:
 		panel._clear_graph_display()
@@ -121,10 +140,24 @@ func update_ui() -> void:
 
 	panel._load_states_from_metadata(true)
 	panel._load_variables_from_metadata()
-	await panel._load_graph_from_metadata()
+	# One shared lookup cache for every typed field built or refreshed below.
+	var typing = panel._property_helper.typing_assistance if panel._property_helper else null
+	if typing:
+		typing.begin_pass()
+	# Every typed field is refreshed by refresh_variable_brick_context_ui() below,
+	# once all bricks exist, so skip the per-field refresh while building them.
+	var from_cache: bool = panel._graph_cache.restore(panel.current_node)
+	if not from_cache:
+		if typing and "defer_attach_refresh" in typing:
+			typing.defer_attach_refresh = true
+		await panel._load_graph_from_metadata()
+		if typing and "defer_attach_refresh" in typing:
+			typing.defer_attach_refresh = false
 	panel._frames_helper.load_frames_from_metadata(panel)
 	refresh_brick_state_ui()
 	refresh_variable_brick_context_ui()
+	if typing:
+		typing.end_pass()
 	panel._version_helper.refresh_notice()
 
 

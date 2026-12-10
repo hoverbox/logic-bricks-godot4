@@ -46,6 +46,10 @@
       </div>
     </div>
     <a data-page="advanced.html" href="advanced.html">Advanced</a>
+    <a data-page="brick-packs.html" href="brick-packs.html">Brick Packs</a>
+    <a data-page="pack-api.html" href="pack-api.html">Brick Pack API</a>
+    <a data-page="adventure-games.html" href="adventure-games.html">Building an Adventure Game</a>
+    <a data-page="racing-games.html" href="racing-games.html">Building a Racing Game</a>
     <a data-page="debugging.html" href="debugging.html">Debugging</a>
     <a data-page="graph-export.html" href="graph-export.html">Graph Export</a>
     <a data-page="troubleshooting.html" href="troubleshooting.html">Troubleshooting</a>

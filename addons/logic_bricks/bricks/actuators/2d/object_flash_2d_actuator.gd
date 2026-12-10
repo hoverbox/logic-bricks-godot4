@@ -98,7 +98,7 @@ func _resolve_flash_2d_target_{helper_suffix}(target_name: String) -> CanvasItem
 		if _self_node is CanvasItem:
 			return _self_node as CanvasItem
 		return _find_canvas_item_child_{helper_suffix}(self)
-	var _flash_node = get_tree().root.find_child(target_name, true, false)
+	var _flash_node: Node = _lb_find_target(target_name)
 	if _flash_node is CanvasItem:
 		return _flash_node as CanvasItem
 	if is_instance_valid(_flash_node):

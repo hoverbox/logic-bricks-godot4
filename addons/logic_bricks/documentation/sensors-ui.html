@@ -4,7 +4,7 @@
 <head>
 <meta charset="utf-8"/>
 <meta content="width=device-width,initial-scale=1" name="viewport"/>
-<meta content="9 triggers available for UI workflows." name="description"/>
+<meta content="11 triggers available for UI workflows." name="description"/>
 <title>
    UI Triggers | Logic Bricks Documentation
   </title>
@@ -47,7 +47,7 @@
       UI Triggers
      </h1>
 <p class="lead">
-      9 triggers available for UI workflows.
+      10 triggers available for UI workflows.
      </p>
 <div aria-label="Page information" class="page-reading-meta">
 <span>
@@ -593,6 +593,27 @@ When <code>variable_name</code> matches an Array variable, the Evaluation Type m
            </small>
 </td>
 </tr>
+<tr>
+<td>
+<code>
+ just_became_true
+</code>
+</td>
+<td>
+ Just Became True
+ <br/>
+ <small>
+ Default:
+ <code>
+  off
+ </code>
+</small>
+ <br/>
+ <small>
+ Off: fires every frame while the comparison is true.<br/>On: fires only on the frame it becomes true (health drops to 0, score reaches 100). It can fire again after it was false. Use it for things that should happen once, such as dropping loot or playing a sound.
+</small>
+</td>
+</tr>
 </tbody>
 </table>
 <details class="brick-guidance collapsible-guidance" open="">
@@ -609,7 +630,7 @@ When <code>variable_name</code> matches an Array variable, the Evaluation Type m
             Win, lose or game-over checks, such as health ≤ 0 or score ≥ 100.
            </li>
 <li>
-            Inventory checks with Contains or Does Not Contain on an Array variable.
+            Contains or Does Not Contain checks on an Array variable. For an inventory built with the Inventory action, use the <a href="#inventory-ui">Inventory trigger</a> instead.
            </li>
 <li>
             React only when a value changes, with the Changed evaluation.
@@ -1039,6 +1060,27 @@ When <code>variable_name</code> matches an Array variable, the Evaluation Type m
            </small>
 </td>
 </tr>
+<tr>
+<td>
+<code>
+ repeat_every
+</code>
+</td>
+<td>
+ Repeat Every
+ <br/>
+ <small>
+ Default:
+ <code>
+  0.0
+ </code>
+</small>
+ <br/>
+ <small>
+ Fire rate while held, in seconds. 0 = active every frame while held (normal Pressed). Above 0 = active for one frame right away, then once every this many seconds while held. Also acts as a cooldown, so tapping can't fire faster. Example: 0.2 = 5 shots per second. Ignored when Invert is on. Accepts a number (0.2) or a variable name (fire_rate).
+</small>
+</td>
+</tr>
 </tbody>
 </table>
 <details class="brick-guidance collapsible-guidance" open="">
@@ -1129,6 +1171,384 @@ When <code>variable_name</code> matches an Array variable, the Evaluation Type m
          </strong>
 <span>
           
+         </span>
+</figcaption>
+</figure>
+</section>
+<section class="brick sensor" data-compatibility="3d 2d ui" data-search="Inventory Checks an inventory: has an item, has room, full, empty, a slot clicked, or changed. items has item key locked door count full empty slot clicked Triggers" id="inventory-ui">
+<div class="brick-heading">
+<span class="badge">
+         trigger • ui
+        </span>
+<h2>
+         Inventory
+        </h2>
+<div class="brick-xp-meta">
+<span class="compatibility-badge compatibility-3d" title="Available for 3D nodes">
+          3D
+         </span>
+<span class="compatibility-badge compatibility-2d" title="Available for 2D nodes">
+          2D
+         </span>
+<span class="compatibility-badge compatibility-ui" title="Available for UI nodes">
+          UI
+         </span>
+</div>
+</div>
+<p>
+        Checks an inventory: has an item, has room, full, empty, a slot clicked, or changed.
+       </p>
+<h3>
+        What each check does
+       </h3>
+<ul class="brick-description-list">
+<li><b>Has Item:</b> on while the inventory holds at least <b>Amount</b> of <b>Item</b> (all slots added together). <b>Store Count</b> can copy how many there are into a number variable.</li>
+<li><b>Has Room For:</b> on while <b>Amount</b> more of <b>Item</b> would fit (on top of existing stacks or in empty slots).</li>
+<li><b>Is Full:</b> on while every slot is used. <b>Is Empty:</b> on while no slot holds anything.</li>
+<li><b>Slot Clicked:</b> on for one frame each time the player clicks a slot in the grid. Leave <b>Item</b> empty for any slot, or name an item to react only to slots holding it. Needs an Inventory action running <b>Show In Grid</b> on that grid.</li>
+<li><b>Changed:</b> on for one frame whenever anything in the inventory changes, and once when the scene starts.</li>
+</ul>
+<div class="callout note how-to">
+<strong>How to use it</strong>
+<ol class="chapter-steps">
+<li><span><b>Use the same inventory.</b> Set <b>Inventory Variable</b> to the Array variable your Inventory actions use (usually the global <code>inventory</code>), and make sure <b>Use in this script</b> is ticked for it in the <b>Globals</b> tab of this node.</span></li>
+<li><span><b>Add the trigger:</b> <b>Right-click → Triggers → Inventory</b>.</span></li>
+<li><span><b>Choose the Check</b> (see <i>What each check does</i> above) and fill in the fields it shows. Item names come from the item list you made on an Inventory action; pick them with the ▾ button.</span></li>
+<li><span><b>Connect it</b> to a Gate and the actions that should run. Combine it with other triggers in an AND Gate to add a condition (for example "touching the door" AND "has the key").</span></li>
+<li><span><b>Press Apply Code</b>, then run the scene.</span></li>
+</ol>
+</div>
+<div class="callout tip">
+<strong>Recipe: a coin counter that also shows 0</strong>
+<p>Set this trigger to <b>Has Item</b>, Item <code>Coin</code>, <b>Store Count</b> <code>coin_count</code> (an int variable), and connect it to a <b>Text</b> action that shows <code>coin_count</code> with the prefix <code>Coins: </code>. Store Count updates every frame, but actions only run while the trigger is on, and Has Item is off when there are no coins. To show <code>Coins: 0</code> too, connect this trigger <b>and</b> an Always trigger to an <b>OR</b> Gate.</p>
+</div>
+<div class="callout tip">
+<strong>Recipe: only pick up what fits</strong>
+<p>On a pickup: the Collision trigger and an Inventory trigger set to <b>Has Room For</b> (Item <code>Potion</code>, Amount 1, Slots = your grid's size) go into one AND Gate → Inventory (Add Item) → remove the pickup. When the bag is full, the pickup stays on the ground.</p>
+</div>
+<div class="callout tip">
+<strong>Recipe: a shop</strong>
+<p>Shop: a Button trigger (Just Pressed on BuyButton) and an Inventory trigger (Has Item <code>Coin</code>, Amount 10) go into one <b>AND</b> Gate, which removes 10 coins and adds the item.</p>
+</div>
+<div class="meta-grid">
+<div>
+<strong>
+          Menu
+         </strong>
+<span>
+          Right-click → Triggers
+         </span>
+</div>
+</div>
+<h3>
+        Options
+       </h3>
+<table class="option-table">
+<thead>
+<tr>
+<th>
+           Property
+          </th>
+<th>
+           Details
+          </th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>
+<code>
+            inventory_variable
+           </code>
+</td>
+<td>
+           Inventory Variable
+           <br/>
+<small>
+            Default:
+            <code>
+             inventory
+            </code>
+           </small>
+           <br/>
+<small>
+            The Array variable that holds the inventory (the same one the Inventory actions use).
+           </small>
+</td>
+</tr>
+<tr>
+<td>
+<code>
+            check
+           </code>
+</td>
+<td>
+           Check
+           <br/>
+<small>
+            Choices: Has Item, Has Room For, Is Full, Is Empty, Slot Clicked, Changed
+           </small>
+           <br/>
+<small>
+            Default:
+            <code>
+             Has Item
+            </code>
+           </small>
+           <br/>
+<small>
+            What to check.
+           </small>
+</td>
+</tr>
+<tr>
+<td>
+<code>
+            item
+           </code>
+</td>
+<td>
+           Item
+           <br/>
+<small>
+            Has Item, Has Room For and Slot Clicked. The item's name, as written in the item list. For Slot Clicked, leave blank to react to any slot.
+           </small>
+</td>
+</tr>
+<tr>
+<td>
+<code>
+            amount
+           </code>
+</td>
+<td>
+           Amount
+           <br/>
+<small>
+            Default:
+            <code>
+             1
+            </code>
+           </small>
+           <br/>
+<small>
+            Has Item and Has Room For. How many. A number or a variable.
+           </small>
+</td>
+</tr>
+<tr>
+<td>
+<code>
+            slots
+           </code>
+</td>
+<td>
+           Slots
+           <br/>
+<small>
+            Default:
+            <code>
+             20
+            </code>
+           </small>
+           <br/>
+<small>
+            Has Room For. How many slots the inventory has (the same number as on the Inventory action's Add Item).
+           </small>
+</td>
+</tr>
+<tr>
+<td>
+<code>
+            grid_node_name
+           </code>
+</td>
+<td>
+           Grid Node Name
+           <br/>
+<small>
+            Default:
+            <code>
+             ItemGrid
+            </code>
+           </small>
+           <br/>
+<small>
+            Slot Clicked. The grid of slots. Its Show In Grid action must be running. Type its name, or Ctrl-drag the grid here from the Scene dock.
+           </small>
+</td>
+</tr>
+<tr>
+<td>
+<code>
+            store_count
+           </code>
+</td>
+<td>
+           Store Count
+           <br/>
+<small>
+            Has Item. Optional number variable that always gets how many of the item the inventory holds.
+           </small>
+</td>
+</tr>
+<tr>
+<td>
+<code>
+            store_slot
+           </code>
+</td>
+<td>
+           Store Slot
+           <br/>
+<small>
+            Slot Clicked. Optional number variable that gets the clicked slot (1 is the first slot).
+           </small>
+</td>
+</tr>
+<tr>
+<td>
+<code>
+            store_item
+           </code>
+</td>
+<td>
+           Store Item
+           <br/>
+<small>
+            Slot Clicked. Optional String variable that gets the name of the clicked item (blank for an empty slot).
+           </small>
+</td>
+</tr>
+<tr>
+<td>
+<code>
+            item_list
+           </code>
+</td>
+<td>
+           Item List
+           <br/>
+<small>
+            Default:
+            <code>
+             res://item_list.tres
+            </code>
+           </small>
+           <br/>
+<small>
+            Has Room For. The item list, used for each item's stack size.
+           </small>
+</td>
+</tr>
+</tbody>
+</table>
+<details class="brick-guidance collapsible-guidance" open="">
+<summary>
+         Using this brick
+        </summary>
+<div class="guidance-columns">
+<section class="guidance-panel uses">
+<h4>
+           Typical uses
+          </h4>
+<ul>
+<li>
+            Locked doors and gates that need a key in the inventory.
+           </li>
+<li>
+            Showing a coin or ammo count with Store Count and a Text action.
+           </li>
+<li>
+            Leaving a pickup on the ground when the inventory has no room.
+           </li>
+<li>
+            Reacting to a click on an item in the inventory grid (drink, equip, drop).
+           </li>
+<li>
+            Showing an "Inventory full" message with Is Full.
+           </li>
+</ul>
+</section>
+<section class="guidance-panel example">
+<h4>
+           Example chain
+          </h4>
+<div aria-label="Example logic chain" class="logic-chain">
+<span class="chain-node">
+            Inventory (Slot Clicked)
+           </span>
+<span aria-hidden="true" class="chain-arrow">
+            →
+           </span>
+<span class="chain-node">
+            Gate
+           </span>
+<span aria-hidden="true" class="chain-arrow">
+            →
+           </span>
+<span class="chain-node">
+            Inventory (Use Clicked Slot)
+           </span>
+</div>
+</section>
+</div>
+<div class="guidance-notes">
+<div class="mini-callout caution">
+<strong>
+           Common mistake
+          </strong>
+          Slot Clicked never turns on when nothing is running Show In Grid on that grid: the clicks are counted by Show In Grid.
+         </div>
+<div class="mini-callout caution">
+<strong>
+           Common mistake
+          </strong>
+          Expecting Has Item's actions to run at 0. Store Count still updates, but the trigger is off; add an Always trigger with an OR Gate.
+         </div>
+<div class="mini-callout tip">
+<strong>
+           Tip
+          </strong>
+          Changed also fires once when the scene starts, which is handy for drawing a counter the first time.
+         </div>
+<div class="mini-callout tip">
+<strong>
+           Tip
+          </strong>
+          For "not" checks, connect the trigger to a NOR Gate. For example Is Full and Is Empty into one NOR Gate means "has some items and still has room".
+         </div>
+</div>
+<section class="related-bricks">
+<h4>
+          Related bricks
+         </h4>
+<div class="related-link-list">
+<a href="actuators-ui.html#inventory-ui">
+           Inventory action
+          </a>
+<a href="sensors-ui.html#button-ui">
+           Button
+          </a>
+<a href="sensors-ui.html#compare-variable-ui">
+           Compare Variable
+          </a>
+<a href="actuators-ui.html#text-ui">
+           Text
+          </a>
+</div>
+</section>
+</details>
+<figure class="screenshot compact">
+<div class="screenshot-image">
+<img alt="Inventory trigger brick in the Logic Bricks editor" decoding="async" loading="lazy" src="assets/images/screenshots/bricks/inventorysensor-ui.png"/>
+</div>
+<figcaption>
+<strong class="screenshot-caption-title">
+          Inventory
+         </strong>
+<span>
+
          </span>
 </figcaption>
 </figure>
@@ -1759,6 +2179,211 @@ When <code>variable_name</code> matches an Array variable, the Evaluation Type m
 </figcaption>
 </figure>
 </section>
+<section class="brick sensor" data-compatibility="3d 2d ui" data-search="Remembered Fires when this object, or a named flag, was marked by the Remember action, even on an earlier visit to this scene. Triggers" id="remembered-ui">
+<div class="brick-heading">
+<span class="badge">
+ trigger • ui
+</span>
+<h2>
+ Remembered
+</h2>
+<div class="brick-xp-meta">
+<span class="compatibility-badge compatibility-3d" title="Available for 3D nodes">
+ 3D
+</span>
+<span class="compatibility-badge compatibility-2d" title="Available for 2D nodes">
+ 2D
+</span>
+<span class="compatibility-badge compatibility-ui" title="Available for UI nodes">
+ UI
+</span>
+</div>
+</div>
+<p>
+ Fires when this object, or a named flag, was marked by the Remember action, even on an earlier visit to this scene.
+</p>
+<div class="callout tip"><strong>When it fires</strong>
+<p>With <b>Fire Once</b> on (default), it fires one time: right away when the scene loads if the object was already remembered, or later at the moment it gets remembered (for example when another object sets a Named Flag). Turn Fire Once off to fire every frame while it is remembered.</p></div>
+<div class="meta-grid">
+<div>
+<strong>
+ Menu
+</strong>
+<span>
+ Right-click → Triggers
+</span>
+</div>
+</div>
+<h3>
+ Options
+</h3>
+<table class="option-table">
+<thead>
+<tr>
+<th>
+ Property
+</th>
+<th>
+ Details
+</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>
+<code>
+ what
+</code>
+</td>
+<td>
+ What
+ <br/>
+ <small>
+ Choices: This Object, Named Flag
+</small>
+ <br/>
+ <small>
+ Default:
+ <code>
+  This Object
+ </code>
+</small>
+ <br/>
+ <small>
+ This Object: was this object remembered?<br/>Named Flag: was a flag with this name remembered (by any object, in any scene)?
+</small>
+</td>
+</tr>
+<tr>
+<td>
+<code>
+ flag_name
+</code>
+</td>
+<td>
+ Flag Name
+ <br/>
+ <small>
+ Shown when What is Named Flag.
+</small>
+ <br/>
+ <small>
+ The flag's name, the same one used in the Remember action.
+</small>
+</td>
+</tr>
+<tr>
+<td>
+<code>
+ fire_once
+</code>
+</td>
+<td>
+ Fire Once
+ <br/>
+ <small>
+ Default:
+ <code>
+  true
+ </code>
+</small>
+ <br/>
+ <small>
+ On: fires once, as soon as it is remembered (right away when the scene loads, or later when another object remembers the flag).<br/>Off: fires every frame while it is remembered.
+</small>
+</td>
+</tr>
+</tbody>
+</table>
+<details class="brick-guidance collapsible-guidance" open="">
+<summary>
+ Using this brick
+</summary>
+<div class="guidance-columns">
+<section class="guidance-panel uses">
+<h4>
+ Typical uses
+</h4>
+<ul>
+<li>
+ An opened chest starts open: Remembered → hide the lid.
+</li>
+<li>
+ A defeated boss stays gone: Remembered (Named Flag) → End Object.
+</li>
+<li>
+ A gate opens once a switch somewhere else was used.
+</li>
+</ul>
+</section>
+<section class="guidance-panel example">
+<h4>
+ Example chain
+</h4>
+<div aria-label="Example logic chain" class="logic-chain">
+<span class="chain-node">
+ Remembered
+</span>
+<span aria-hidden="true" class="chain-arrow">
+ →
+</span>
+<span class="chain-node">
+ Gate
+</span>
+<span aria-hidden="true" class="chain-arrow">
+ →
+</span>
+<span class="chain-node">
+ Visibility
+</span>
+</div>
+</section>
+</div>
+<div class="guidance-notes">
+<div class="mini-callout tip">
+<strong>
+ Tip
+</strong>
+ Use the exact same flag name in Remember and Remembered. Copying the name avoids typos.
+</div>
+<div class="mini-callout caution">
+<strong>
+ Common mistake
+</strong>
+ Expecting it to remember things between runs of the game without saving. Remembered objects last until the game closes unless Save / Load (Global Variables) saves them.
+</div>
+</div>
+<section class="related-bricks">
+<h4>
+ Related bricks
+</h4>
+<div class="related-link-list">
+<a href="actuators-3d.html#remember-3d">
+ Remember
+</a>
+<a href="actuators-3d.html#save-load-3d">
+ Save / Load
+</a>
+<a href="sensors-ui.html#compare-variable-ui">
+ Compare Variable
+</a>
+</div>
+</section>
+</details>
+<figure class="screenshot compact">
+<div class="screenshot-image">
+<img alt="Remembered brick in the Logic Bricks editor" decoding="async" loading="lazy" src="assets/images/screenshots/bricks/rememberedsensor-ui.png"/>
+</div>
+<figcaption>
+<strong class="screenshot-caption-title">
+ Remembered
+</strong>
+<span>
+</span>
+</figcaption>
+</figure>
+</section>
+
 <section class="brick sensor" data-compatibility="ui" data-search="Signal Receive Detects signals sent by a Signal Send Action. Listens for a specific Signal name. Triggers" id="signal-ui">
 <div class="brick-heading">
 <span class="badge">
@@ -1774,8 +2399,10 @@ When <code>variable_name</code> matches an Array variable, the Evaluation Type m
 </div>
 </div>
 <p>
-        Detects signals sent by a Signal Send Action. Listens for a specific Signal name.
-       </p>
+ Detects signals sent by a Signal Send Action. Listens for a specific Signal name.
+</p>
+<div class="callout tip" data-version="3.11"><strong>Store Value In</strong>
+<p>Puts the value sent with the signal into one of this node's variables (or a global), converted to that variable's type: <code>2</code> goes into an int as 2, <code>true</code> into a bool. The sender is remembered too, so <a href="actuators-ui.html#signal-ui">Signal Send → Reply To Sender</a> and <a href="actuators-3d.html#knockback-3d">Knockback → Signal Sender</a> can use it.</p></div>
 <div class="meta-grid">
 <div>
 <strong>
@@ -1793,72 +2420,86 @@ When <code>variable_name</code> matches an Array variable, the Evaluation Type m
 <thead>
 <tr>
 <th>
-           Property
-          </th>
+ Property
+</th>
 <th>
-           Details
-          </th>
+ Details
+</th>
 </tr>
 </thead>
 <tbody>
 <tr>
 <td>
 <code>
-            signal_name
-           </code>
+ signal_name
+</code>
 </td>
 <td>
-           Signal Name
-           <br/>
-<small>
-            Signal name to listen for.<br/>Must match what the Signal Send Action sends.
-           </small>
-</td>
-</tr>
-<tr>
-<td>
-<code>
-            match_mode
-           </code>
-</td>
-<td>
-           Match Mode
-           <br/>
-<small>
-            Choices: Exact, Contains, Starts With
-           </small>
-           <br/>
-<small>
-            Default:
-            <code>
-             Exact
-            </code>
-           </small>
-           <br/>
-<small>
-            Exact: Signal name must match exactly<br/>Contains: Signal name contains the text<br/>Starts With: Signal name starts with the text
-           </small>
+ Signal Name
+ <br/>
+ <small>
+ Signal name to listen for.<br/>Must match what the Signal Send Action sends.
+</small>
 </td>
 </tr>
 <tr>
 <td>
 <code>
-            response_delay
-           </code>
+ match_mode
+</code>
 </td>
 <td>
-           Response Delay
-           <br/>
-<small>
-            Default:
-            <code>
-             0.0
-            </code>
-           </small>
-           <br/>
-<small>
-            Seconds to wait after receiving the message before activating.<br/>0 = activate immediately on the same frame the message arrives.
-           </small>
+ Match Mode
+ <br/>
+ <small>
+ Choices: Exact, Contains, Starts With
+</small>
+ <br/>
+ <small>
+ Default:
+ <code>
+  Exact
+ </code>
+</small>
+ <br/>
+ <small>
+ Exact: Signal name must match exactly<br/>Contains: Signal name contains the text<br/>Starts With: Signal name starts with the text
+</small>
+</td>
+</tr>
+<tr>
+<td>
+<code>
+ response_delay
+</code>
+</td>
+<td>
+ Response Delay
+ <br/>
+ <small>
+ Default:
+ <code>
+  0.0
+ </code>
+</small>
+ <br/>
+ <small>
+ Seconds to wait after receiving the message before activating.<br/>0 = activate immediately on the same frame the message arrives.
+</small>
+</td>
+</tr>
+<tr>
+<td>
+<code>
+ store_value_in
+</code>
+</td>
+<td>
+ Store Value In
+ <br/>
+ <small>
+ Optional. Puts the value sent with the signal into this variable (a number goes into an int or float, true/false into a bool).<br/>The sender is also remembered, so Signal Send can Reply To Sender.
+</small>
 </td>
 </tr>
 </tbody>
@@ -1874,11 +2515,11 @@ When <code>variable_name</code> matches an Array variable, the Evaluation Type m
           </h4>
 <ul>
 <li>
-            React to events sent from other objects, such as a switch opening a door elsewhere in the level.
-           </li>
+ React to events from other objects.
+</li>
 <li>
-            Update the UI when gameplay sends a signal such as player_hit.
-           </li>
+ Take damage: store the hit&#x27;s value in damage_taken, then subtract it from health.
+</li>
 </ul>
 </section>
 <section class="guidance-panel example">
@@ -2109,7 +2750,7 @@ When <code>variable_name</code> matches an Array variable, the Evaluation Type m
             Win, lose or game-over checks, such as health ≤ 0 or score ≥ 100.
            </li>
 <li>
-            Inventory checks with Contains or Does Not Contain on an Array variable.
+            Contains or Does Not Contain checks on an Array variable. For an inventory built with the Inventory action, use the <a href="#inventory-ui">Inventory trigger</a> instead.
            </li>
 <li>
             React only when a value changes, with the Changed evaluation.

@@ -6,11 +6,7 @@ func get_compatibility_error(node: Node) -> String:
 	return "" if node is RigidBody2D or node is CharacterBody2D else "Requires RigidBody2D or CharacterBody2D"
 func _initialize_properties()->void: properties={"x":"0.0","y":"0.0"}
 func get_property_definitions()->Array: return [{"name":"x","type":TYPE_STRING,"default":"0.0"},{"name":"y","type":TYPE_STRING,"default":"0.0"}]
-func get_configuration_warnings(node: Node = null) -> Array[String]:
-	var warnings := super.get_configuration_warnings(node)
-	if _validation_all_numeric_zero(["x", "y"]):
-		warnings.append("Put a Value or Variable in X or Y")
-	return warnings
+# No warning for X = Y = 0: setting zero velocity (stopping) is a valid action.
 
 func get_tooltip_definitions() -> Dictionary:
 	return {
@@ -21,5 +17,14 @@ func get_tooltip_definitions() -> Dictionary:
 
 func generate_code(node:Node, chain_name:String)->Dictionary:
 	var v="Vector2(%s, %s)"%[_numeric_expr(properties.get("x","0.0")),_numeric_expr(properties.get("y","0.0"))]
-	var code = "var _lv_current = get(\"linear_velocity\")\nvar _vel_current = get(\"velocity\")\nif _lv_current is Vector2:\n\tset(\"linear_velocity\", %s)\nelif _vel_current is Vector2:\n\tset(\"velocity\", %s)\nelse:\n\tpush_warning(\"Linear Velocity 2D requires RigidBody2D or CharacterBody2D\")" % [v, v]
-	return {"actuator_code": code}
+	# The body type is known while generating (self checks are settled then),
+	# so no probing of properties that may not exist.
+	var lines: Array[String] = [
+		"if self is RigidBody2D:",
+		"\tset(\"linear_velocity\", %s)" % v,
+		"elif self is CharacterBody2D:",
+		"\tset(\"velocity\", %s)" % v,
+		"else:",
+		"\tpush_warning(\"Linear Velocity 2D requires RigidBody2D or CharacterBody2D\")",
+	]
+	return {"actuator_code": "\n".join(lines)}

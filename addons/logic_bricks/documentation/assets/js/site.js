@@ -167,6 +167,50 @@
       results.append(heading);
     };
 
+    // A suggested node tree for mechanics that need a specific setup
+    // (for example a Hurtbox Area3D for player death). Notes sit in a
+    // second, aligned column so the tree itself stays easy to read.
+    const renderSetup = (setup) => {
+      addHeading("Suggested node setup", `${setup.title} · ${setup.domain}`);
+      const card = document.createElement("div");
+      card.className = "home-search-setup";
+      const trees = document.createElement("div");
+      trees.className = "setup-trees";
+      setup.trees.forEach((tree) => {
+        const width = Math.max(...tree.map(([node]) => node.length));
+        const pre = document.createElement("pre");
+        pre.className = "setup-tree";
+        tree.forEach(([node, note]) => {
+          const line = document.createElement("span");
+          line.className = "setup-line";
+          const nodeSpan = document.createElement("span");
+          nodeSpan.className = "setup-node";
+          nodeSpan.textContent = note ? node.padEnd(width + 2) : node;
+          line.append(nodeSpan);
+          if (note) {
+            const noteSpan = document.createElement("span");
+            noteSpan.className = "setup-annotation";
+            noteSpan.textContent = `← ${note}`;
+            line.append(noteSpan);
+          }
+          pre.append(line);
+        });
+        trees.append(pre);
+      });
+      card.append(trees);
+      if (setup.notes?.length) {
+        const list = document.createElement("ul");
+        list.className = "setup-notes";
+        setup.notes.forEach((text) => {
+          const item = document.createElement("li");
+          item.textContent = text;
+          list.append(item);
+        });
+        card.append(list);
+      }
+      results.append(card);
+    };
+
     const render = (value) => {
       const query = value.trim().toLowerCase();
       if (!query) {
@@ -175,10 +219,22 @@
         return;
       }
 
-      const suggestions = window.LOGIC_BRICKS_INTENT?.getSuggestions(query, index, 6) || [];
+      const intent = window.LOGIC_BRICKS_INTENT;
+      const suggestions = intent?.getSuggestions(query, index, 6) || [];
+      const setup = intent?.getSetup ? intent.getSetup(query) : null;
+      const noBrickNote = intent?.getNoBrickFor ? intent.getNoBrickFor(query) : null;
       const matches = renderDocumentationMatches(query);
       results.classList.add("visible");
       results.replaceChildren();
+
+      if (noBrickNote) {
+        const note = document.createElement("div");
+        note.className = "home-search-note";
+        const strong = document.createElement("strong");
+        strong.textContent = "No brick for this yet. ";
+        note.append(strong, document.createTextNode(noBrickNote));
+        results.append(note);
+      }
 
       if (suggestions.length) {
         addHeading("Logic bricks you might use", "Suggestions, not a complete solution — choose the bricks that fit your design.");
@@ -204,6 +260,8 @@
         });
       }
 
+      if (setup) renderSetup(setup);
+
       if (matches.length) {
         addHeading("Documentation matches", suggestions.length ? "Pages and brick references containing your words." : "Search results from the manual.");
         matches.forEach(({ item }) => {
@@ -219,7 +277,7 @@
         });
       }
 
-      if (!suggestions.length && !matches.length) {
+      if (!suggestions.length && !matches.length && !setup && !noBrickNote) {
         const empty = document.createElement("div");
         empty.className = "home-search-empty";
         empty.innerHTML = "<strong>Nothing confident yet.</strong><br>Describe the behavior with a little more detail, such as what should trigger it and what should happen.";

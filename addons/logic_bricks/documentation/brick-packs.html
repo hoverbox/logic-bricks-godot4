@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta content="width=device-width,initial-scale=1" name="viewport"/>
+<meta content="Install brick packs, and write your own: a separate Godot addon that adds new Logic Bricks." name="description"/>
+<title>
+   Brick Packs | Logic Bricks Documentation
+  </title>
+<link href="https://brithe3dguy.com/logic-bricks/docs/brick-packs.html" rel="canonical"/>
+<link href="assets/css/site.css" rel="stylesheet"/>
+<link href="assets/images/favicon.svg" rel="icon" type="image/svg+xml"/>
+<meta content="#0A0A0F" name="theme-color"/>
+<meta content="website" property="og:type"/>
+<meta content="Brick Packs | Bri The 3D Guy" property="og:title"/>
+<meta content="Official Logic Bricks documentation for Godot 4." property="og:description"/>
+<meta content="https://brithe3dguy.com/logic-bricks/docs/brick-packs.html" property="og:url"/>
+<meta content="https://brithe3dguy.com/images/bricks_thumb.png" property="og:image"/>
+</head>
+<body class="general" data-page="brick-packs.html">
+<div data-site-header="">
+</div>
+<div class="layout">
+<aside data-site-sidebar="">
+</aside>
+<main class="content">
+<nav aria-label="Breadcrumb" class="breadcrumb">
+<a href="index.html">Home</a>
+<span aria-hidden="true">›</span>
+<span aria-current="page">Brick Packs</span>
+</nav>
+<section class="hero">
+<div aria-hidden="true" class="hero-category-mark">Logic Bricks Manual</div>
+<div class="eyebrow">Extending Logic Bricks</div>
+<h1>Brick Packs</h1>
+<p class="lead">
+      A brick pack is a separate Godot addon that adds new bricks to Logic Bricks, such as hands and grabbing for VR. Install one, enable it, and its bricks appear in the right-click menu next to the built-in ones.
+     </p>
+<div aria-label="Page information" class="page-reading-meta">
+<span>◷ 10 min read</span>
+<span>For pack users and pack authors</span>
+</div>
+</section>
+
+<section>
+<h2 id="using-packs">Using a brick pack</h2>
+<ol>
+<li>Copy the pack's folder into <code>res://addons/</code>, next to <code>logic_bricks</code>. Never put it inside the <code>logic_bricks</code> folder: updating Logic Bricks replaces that folder.</li>
+<li>Enable it: right-click in the graph and choose <strong>Options › Installed Packs</strong>, then press <strong>Enable</strong>. You can also tick it in <strong>Project › Project Settings › Plugins</strong>.</li>
+<li>Right-click in the graph. The pack's bricks are in the menus it chose, for example <strong>Actions › Logic</strong>. A small label in a brick's title bar shows which pack it comes from.</li>
+</ol>
+<p>
+      <strong>Options › Installed Packs</strong> lists every pack in the project with its author, its number of bricks and any problem: disabled, written for another version of Logic Bricks, missing an addon or project setting it needs, or installed with a broken <code>plugin.gd</code>. It also lists packs that bricks in the open scene use but that are not installed, with a link to get them.
+     </p>
+<div class="callout note">
+<strong>When a pack is missing</strong>
+      Nothing is lost. Bricks from a pack that is not installed or not enabled show greyed out as "Missing: …", with their wires and settings kept. Apply Code skips the chains that use them and leaves a comment where they were; the rest of the script works as usual. <strong>Options › Find Outdated Scripts</strong> lists the scripts affected. Enable or install the pack, press Apply Code, and everything comes back.
+     </div>
+</section>
+
+<section>
+<h2 id="hello-pack">Start from the Hello Pack</h2>
+<p>
+      The easiest way to write a pack is to copy the example, <code>addons/logic_bricks_hello/</code>. It adds one action, <strong>Say Hello</strong>, and shows every part a pack can have:
+     </p>
+<pre><code>res://addons/logic_bricks_hello/
+├── plugin.cfg                 Godot plugin: name, author, version
+├── plugin.gd                  tells Logic Bricks the pack is enabled
+├── logic_bricks_pack.cfg      the pack manifest
+├── bricks/
+│   └── actuators/common/say_hello_actuator.gd
+├── runtime/hello.gd           code the game calls while it runs
+├── widgets/greeting_picker.gd optional custom field for the brick
+├── docs/say_hello_actuator.html   optional help page
+└── tests/test_say_hello.gd    optional test</code></pre>
+<p>To make your own: copy the folder, rename it (for example <code>logic_bricks_vr</code>), then change the names and paths in <code>plugin.cfg</code>, <code>plugin.gd</code> and <code>logic_bricks_pack.cfg</code>.</p>
+</section>
+
+<section>
+<h2 id="manifest">The manifest: logic_bricks_pack.cfg</h2>
+<pre><code>[pack]
+id="vr_bricks"            ; lowercase letters, digits, _ (starts with a letter)
+name="VR Bricks"
+tag="VR"                  ; optional: short label for the brick badge
+author="Your Name"
+description="Hands, grabbing and teleport for OpenXR games."
+api_version=1             ; the pack API this pack was written for
+download_url="https://example.com/vr-bricks"
+bricks_dir="bricks"       ; these three are the defaults
+docs_dir="docs"
+tests_dir="tests"
+
+[requires]                ; optional
+addons=["godot-xr-tools"]                 ; folders in res://addons/
+settings={"xr/openxr/enabled": true}      ; project settings and values</code></pre>
+<table class="reference-table api-table">
+<thead><tr><th>Key</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td><code>id</code></td><td>Saved in front of every brick class: Say Hello is saved as <code>hello:SayHelloActuator</code>. So two packs can both have a "Grab" brick, and a pack can never replace a built-in brick. Choose it once and never change it: scenes that use the pack store it. If two installed packs use the same id, the second one is not loaded.</td></tr>
+<tr><td><code>name</code>, <code>author</code>, <code>description</code></td><td>Shown in Installed Packs, on brick badges and on missing-pack placeholders.</td></tr>
+<tr><td><code>tag</code></td><td>Short text for the badge on the pack's bricks. Defaults to the name.</td></tr>
+<tr><td><code>api_version</code></td><td>The <a href="pack-api.html#version">pack API version</a> you wrote the pack for. If it differs from the installed Logic Bricks, the pack still loads, with a warning.</td></tr>
+<tr><td><code>download_url</code></td><td>Where to get the pack. Saved with every brick, so a project without the pack can show a <strong>Get</strong> link.</td></tr>
+<tr><td><code>[requires]</code></td><td>Addons and project settings the pack needs. If one is missing, Logic Bricks warns once in Output, in Installed Packs, and on the pack's bricks after Apply Code. The bricks still load.</td></tr>
+</tbody>
+</table>
+</section>
+
+<section>
+<h2 id="plugin">plugin.gd: announcing the pack</h2>
+<p>A pack is a normal Godot plugin. Its <code>plugin.gd</code> adds the manifest's path to a shared list while the plugin is enabled. This works whether Logic Bricks starts before or after your plugin. Copy it and change only <code>MANIFEST</code>:</p>
+<pre><code>@tool
+extends EditorPlugin
+
+const MANIFEST := "res://addons/logic_bricks_vr/logic_bricks_pack.cfg"
+
+func _enter_tree() -> void:
+	var packs: Array = Engine.get_meta("logic_bricks_packs", [])
+	if not packs.has(MANIFEST):
+		packs.append(MANIFEST)
+	Engine.set_meta("logic_bricks_packs", packs)
+
+func _exit_tree() -> void:
+	var packs: Array = Engine.get_meta("logic_bricks_packs", [])
+	packs.erase(MANIFEST)
+	Engine.set_meta("logic_bricks_packs", packs)</code></pre>
+<p>Your plugin can do anything else a Godot plugin does, such as adding an autoload or a dock. If it is enabled but never adds its manifest, Installed Packs shows "Enabled but not connected".</p>
+</section>
+
+<section>
+<h2 id="bricks">Writing a brick</h2>
+<p>Put each brick in its own <code>.gd</code> file under the bricks folder. Logic Bricks finds them by itself. A brick extends the Logic Bricks base class and describes itself in <code>get_brick_info()</code>:</p>
+<pre><code>@tool
+extends "res://addons/logic_bricks/core/logic_brick.gd"
+
+func get_brick_info() -> Dictionary:
+	return {
+		"class": "SayHelloActuator",   # no pack prefix: it is added for you
+		"name": "Say Hello",           # the title on the brick
+		"type": "actuator",            # sensor (Trigger) or actuator (Action)
+		"domain": "common",            # common, 3d, 2d or ui
+		"category": "Logic",           # the Add-menu submenu
+		"description": "Prints a greeting.",
+	}
+
+func _init() -> void:
+	super._init()
+	brick_type = BrickType.ACTUATOR
+	brick_name = "Say Hello"
+
+func _initialize_properties() -> void:
+	properties = {"greeting": "Hello!"}
+
+func get_property_definitions() -> Array:
+	return [{"name": "greeting", "type": TYPE_STRING, "default": "Hello!"}]
+
+func generate_code(node: Node, chain_name: String) -> Dictionary:
+	...</code></pre>
+<ul>
+<li><strong>Always give <code>type</code> and <code>domain</code>.</strong> Built-in bricks can leave them out because their folder says it, but a pack folder might be called anything.</li>
+<li><strong>Category:</strong> use an existing submenu (Actions: Motion, Physics, Object, Camera, Audio, Animation, Game Feel, Game, Logic, Player Systems; Triggers: Input, Detection, Movement, Timing, Logic, Player Systems) or a new one. Without a category an Action goes in General.</li>
+<li><strong>UI graphs</strong> only show a pack Action if its info has <code>"ui_allowed": true</code>.</li>
+<li><strong>Triggers</strong> return <code>sensor_code</code>, which must declare <code>var sensor_active</code> and set it to true when the trigger fires. <strong>Actions</strong> return <code>actuator_code</code>, which runs while the chain is active. See <a href="pack-api.html#generate-code">generate_code()</a> for every key.</li>
+<li><strong>Gates</strong> are not part of the pack API yet. A pack adds Triggers and Actions.</li>
+<li><strong>Renaming a brick</strong> later: keep the old class in <code>"aliases": ["OldName"]</code> so saved scenes still find it.</li>
+</ul>
+<p>Use the helpers in the <a href="pack-api.html">Brick Pack API</a> rather than copying code from built-in bricks. Only the helpers listed there are promised to keep working.</p>
+</section>
+
+<section>
+<h2 id="runtime">Runtime code: never preload()</h2>
+<p>Code the game runs (the logic behind your bricks) lives in the pack's <code>runtime/</code> folder. <strong>Never write <code>preload()</code> of a pack file into generated code.</strong> If the pack is later removed, a preload of a missing file stops the whole script from loading, so every chain on that node breaks. Use <code>_append_pack_runtime()</code> instead, and check the result before using it:</p>
+<pre><code>func generate_code(node: Node, chain_name: String) -> Dictionary:
+	var member_vars: Array[String] = []
+	var hello := _append_pack_runtime(member_vars, "res://addons/logic_bricks_hello/runtime/hello.gd", "Hello")
+	var greeting := _gd_string(get_property("greeting", "Hello!"))
+	var lines: Array[String] = [
+		"if %s:" % hello,
+		"\t%s.say(self, \"%s\")" % [hello, greeting],
+	]
+	return {"actuator_code": "\n".join(lines), "member_vars": member_vars}</code></pre>
+<p>If the runtime file is missing, the script still loads, every other chain works, and this chain prints one clear error. <code>_gd_string()</code> escapes text for use inside quotes; you write the quotes yourself.</p>
+<div class="callout warning">
+<strong>Exporting games</strong>
+      Runtime files are loaded by their path while the game runs. If an export preset leaves out <code>addons/</code> folders, add your pack's runtime folder back, or its bricks stop working in the exported game.
+     </div>
+</section>
+
+<section>
+<h2 id="widgets">Custom fields (widgets)</h2>
+<p>Every setting gets a normal field from its <code>type</code>. For something special, such as a hand picker or a list of presets, name a widget script in the setting's definition:</p>
+<pre><code>{"name": "greeting", "type": TYPE_STRING, "default": "Hello!",
+ "widget": "res://addons/logic_bricks_hello/widgets/greeting_picker.gd"}</code></pre>
+<p>The widget extends <code>res://addons/logic_bricks/core/brick_widget.gd</code> (an HBoxContainer). It overrides <code>set_value()</code> and <code>get_value()</code>, and calls <code>emit_value(value)</code> when the user changes something. Logic Bricks adds the label in front of it and saves the value. The Hello Pack's <code>greeting_picker.gd</code> is a complete example. If the widget can't be loaded, Logic Bricks shows the normal field instead, so a setting is never hidden.</p>
+</section>
+
+<section>
+<h2 id="docs">Help pages</h2>
+<p>When someone chooses <strong>View Documentation</strong> on a pack brick, Logic Bricks opens <code>&lt;pack&gt;/docs/&lt;class_in_snake_case&gt;.html</code>, for example <code>docs/say_hello_actuator.html</code>. If there is no page, it makes one from the brick's description and the tooltips in <code>get_tooltip_definitions()</code>. Good tooltips therefore give every brick useful help, even before you write pages.</p>
+</section>
+
+<section>
+<h2 id="tests">Tests</h2>
+<p>Put tests in the pack's <code>tests/</code> folder as <code>test_*.gd</code> files. The Logic Bricks release check runs them for every pack enabled in Project Settings and reports them under the pack's name:</p>
+<pre><code>godot --headless --path . --script res://addons/logic_bricks/tests/run_release_check.gd -- only=packs</code></pre>
+<ul>
+<li>A test is a script that <code>extends SceneTree</code>. Print a line starting with <code>FAIL</code> for each failed check, and quit with 1 if any failed.</li>
+<li>Tests run without the editor, so plugins don't start. Add your manifest to <code>Engine.set_meta("logic_bricks_packs", [MANIFEST])</code> at the start, as <code>tests/test_say_hello.gd</code> does.</li>
+<li>Failures you have accepted go in the pack's own <code>tests/known_failures.json</code>, as <code>{"unit": ["test_x.gd | message"]}</code>.</li>
+</ul>
+</section>
+
+<section>
+<h2 id="publishing">Before you publish</h2>
+<ul>
+<li>The pack is its own folder in <code>res://addons/</code>, with <code>plugin.cfg</code>, <code>plugin.gd</code> and <code>logic_bricks_pack.cfg</code>.</li>
+<li><code>id</code> is final, and <code>download_url</code> points to where people get the pack.</li>
+<li>Every brick gives <code>type</code>, <code>domain</code> and <code>category</code>, and has tooltips.</li>
+<li>No <code>preload()</code> of pack files in generated code.</li>
+<li>Only methods from the <a href="pack-api.html">Brick Pack API</a> are used.</li>
+<li>Disable the pack, open a scene that uses it, and press Apply Code: the scene keeps working and its bricks show as "Missing". Enable it again and everything comes back.</li>
+<li>Your pack handles its own updates. Change its version in <code>plugin.cfg</code> when you release.</li>
+</ul>
+</section>
+
+<section class="related-topics">
+<span class="section-kicker">Keep learning</span>
+<h2>Related topics</h2>
+<div class="related-topic-grid">
+<a class="related-topic-card" href="pack-api.html">
+<strong>Brick Pack API</strong>
+<span>Every method, key and helper a pack can rely on.</span>
+</a>
+<a class="related-topic-card" href="advanced.html">
+<strong>Advanced</strong>
+<span>Larger projects, Script Gates and automated tests.</span>
+</a>
+<a class="related-topic-card" href="troubleshooting.html">
+<strong>Troubleshooting</strong>
+<span>Fix common setup and runtime problems.</span>
+</a>
+</div>
+</section>
+<div class="page-nav">
+<a class="page-nav-card previous" href="advanced.html">
+<span class="page-nav-label">← Previous</span>
+<strong>Advanced</strong>
+</a>
+<a class="page-nav-card next" href="pack-api.html">
+<span class="page-nav-label">Next →</span>
+<strong>Brick Pack API</strong>
+</a>
+</div>
+</main>
+<aside aria-label="On this page" class="page-toc">
+<div class="toc-box">
+<h3>On this page</h3>
+<ul>
+<li><a data-toc-target="using-packs" href="#using-packs">Using a brick pack</a></li>
+<li><a data-toc-target="hello-pack" href="#hello-pack">Start from the Hello Pack</a></li>
+<li><a data-toc-target="manifest" href="#manifest">The manifest</a></li>
+<li><a data-toc-target="plugin" href="#plugin">plugin.gd</a></li>
+<li><a data-toc-target="bricks" href="#bricks">Writing a brick</a></li>
+<li><a data-toc-target="runtime" href="#runtime">Runtime code</a></li>
+<li><a data-toc-target="widgets" href="#widgets">Custom fields</a></li>
+<li><a data-toc-target="docs" href="#docs">Help pages</a></li>
+<li><a data-toc-target="tests" href="#tests">Tests</a></li>
+<li><a data-toc-target="publishing" href="#publishing">Before you publish</a></li>
+</ul>
+</div>
+</aside>
+</div>
+<div data-site-footer="">
+</div>
+<div data-shortcut-dialog="">
+</div>
+<script src="assets/js/site-shell.js">
+</script>
+<script src="assets/js/site.js">
+</script>
+<button aria-label="Back to top" class="back-to-top" title="Back to top" type="button">
+   ↑
+  </button>
+</body>
+</html>

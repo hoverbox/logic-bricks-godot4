@@ -126,7 +126,9 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 	code_lines.append("# Physics sensor: %s" % _gd_string(str(method_name)))
 	code_lines.append("var sensor_active = false")
 	code_lines.append("if has_method(\"%s\"):" % _gd_string(str(method_name)))
-	code_lines.append("\tvar _physics_contact_active = %s()" % method_name)
+	# Called dynamically so the script still compiles on hosts without the method
+	# (e.g. a plain Node2D/Node3D); the else branch below then warns once.
+	code_lines.append("\tvar _physics_contact_active = bool(call(\"%s\"))" % method_name)
 	if invert:
 		code_lines.append("\tsensor_active = not _physics_contact_active")
 	elif require_contact_loss_first:
@@ -134,7 +136,7 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 		code_lines.append("\t\t%s = true" % armed_var)
 		code_lines.append("\telif %s:" % armed_var)
 		if filter_landing:
-			code_lines.append("\t\tsensor_active = maxf(0.0, -_logic_brick_pre_slide_velocity_2d.dot(up_direction.normalized())) >= %s" % landing_speed_code)
+			code_lines.append("\t\tsensor_active = maxf(0.0, -_logic_brick_pre_slide_velocity_2d.dot((get(\"up_direction\") as Vector2).normalized())) >= %s" % landing_speed_code)
 		else:
 			code_lines.append("\t\tsensor_active = true")
 		code_lines.append("\t\t%s = false" % armed_var)
@@ -143,7 +145,7 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 	code_lines.append("else:")
 	code_lines.append("\tsensor_active = false")
 	code_lines.append("\tif not %s:" % warned_var)
-	code_lines.append("\t\tpush_warning(\"Physics Sensor: This node does not support %s(). Use it on a CharacterBody2D/CharacterBody2D.\")" % _gd_string(str(method_name)))
+	code_lines.append("\t\tpush_warning(\"Physics Sensor: This node does not support %s(). Use it on a CharacterBody2D.\")" % _gd_string(str(method_name)))
 	code_lines.append("\t\t%s = true" % warned_var)
 
 	return {

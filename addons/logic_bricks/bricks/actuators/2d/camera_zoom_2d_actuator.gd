@@ -41,7 +41,7 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 	var zoom = _expr(properties.get("zoom", "1.0"))
 	var transition = properties.get("transition", true)
 	var speed = _expr(properties.get("transition_speed", "3.0"))
-	var camera_var = instance_name.to_lower().replace(" ", "_") if not instance_name.is_empty() else "camera_zoom_2d"
+	var camera_var = _action_member_base("camera_zoom_2d", chain_name)
 	var member_vars: Array[String] = []
 	var code_lines: Array[String] = []
 	member_vars.append("var %s: Camera2D = null" % camera_var)
@@ -50,8 +50,9 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 	code_lines.append("if _node_name_%s.is_empty():" % chain_name)
 	code_lines.append("\tpush_warning(\"Camera Zoom 2D Actuator: No node name set\")")
 	code_lines.append("\t" + camera_var + " = null")
-	code_lines.append("elif " + camera_var + " == null or " + camera_var + ".name != _node_name_%s:" % chain_name)
-	code_lines.append("\tvar _found_node_%s = _lb_find_node_in_current_scene(_node_name_%s)" % [chain_name, chain_name])
+	code_lines.append("elif not is_instance_valid(" + camera_var + ") or " + camera_var + ".name != _node_name_%s:" % chain_name)
+	code_lines.append("\t" + camera_var + " = null  # cleared first so a failed lookup never keeps a stale target")
+	code_lines.append("\tvar _found_node_%s = _lb_find_target(_node_name_%s)" % [chain_name, chain_name])
 	code_lines.append("\tif _found_node_%s is Camera2D:" % chain_name)
 	code_lines.append("\t\t" + camera_var + " = _found_node_%s" % chain_name)
 	code_lines.append("\telif _found_node_%s:" % chain_name)
@@ -59,9 +60,9 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 	code_lines.append("# Camera Zoom 2D Actuator")
 	code_lines.append("if %s:" % camera_var)
 	if transition:
-		code_lines.append("\t%s.zoom = %s.zoom.lerp(Vector2.ONE * %s, %s * _delta)" % [camera_var, camera_var, zoom, speed])
+		code_lines.append("\t%s.zoom = %s.zoom.lerp(Vector2.ONE * maxf(0.01, float(%s)), clampf(%s * _delta, 0.0, 1.0))" % [camera_var, camera_var, zoom, speed])
 	else:
-		code_lines.append("\t%s.zoom = Vector2.ONE * %s" % [camera_var, zoom])
+		code_lines.append("\t%s.zoom = Vector2.ONE * maxf(0.01, float(%s))" % [camera_var, zoom])
 	code_lines.append("else:")
 	code_lines.append("\tpush_warning(\"Camera Zoom 2D Actuator: No Camera2D assigned to '%s'\")" % camera_var)
 	return {"actuator_code": "\n".join(code_lines), "member_vars": member_vars}

@@ -1,0 +1,8 @@
+[gd_scene format=3 uid="uid://baevsmk0v005o"]
+
+[sub_resource type="SphereMesh" id="1"]
+
+[node name="Coin" type="Node3D" unique_id=1267856783 groups=["coins"]]
+
+[node name="MeshInstance3D" type="MeshInstance3D" parent="." unique_id=1531650114]
+mesh = SubResource("1")

@@ -2,6 +2,8 @@
 
 extends "res://addons/logic_bricks/core/logic_brick.gd"
 
+const RacingCamera = preload("res://addons/logic_bricks/core/racing_camera_helper.gd")
+
 ## Smooth Follow Camera Actuator
 ## Camera smoothly follows this node while maintaining its initial offset.
 ## Supports per-axis position and rotation follow, dead zones, and independent speeds.
@@ -36,10 +38,13 @@ func _initialize_properties() -> void:
 		"follow_rot_y": false,
 		"follow_rot_z": false,
 		"rotation_speed": 5.0,
+		"frame_lock_on_target": false,
+		"room_group": "",
 	}
+	properties.merge(RacingCamera.DEFAULTS)
 
 
-func get_property_definitions() -> Array:
+func _camera_property_definitions() -> Array:
 	return [
 		{
 			"name": "camera_node_name", "required": true, "required_label": "a Camera3D node name",
@@ -134,6 +139,18 @@ func get_property_definitions() -> Array:
 			"type": TYPE_FLOAT,
 			"default": 5.0
 		},
+		{
+			"name": "frame_lock_on_target",
+			"type": TYPE_BOOL,
+			"default": false
+		},
+		{
+			"name": "room_group",
+			"type": TYPE_STRING,
+			"default": "",
+			"group_picker": true,
+			"placeholder": "optional, e.g. camera_rooms"
+		},
 	]
 
 
@@ -148,7 +165,7 @@ func get_configuration_warnings(node: Node = null) -> Array[String]:
 	return warnings
 
 
-func get_tooltip_definitions() -> Dictionary:
+func _camera_tooltip_definitions() -> Dictionary:
 	return {
 		"_description": "Smoothly follows this node with the assigned Camera3D,\nmaintaining the camera's initial offset from the target.\n\nPosition follow: camera tracks the node's position per axis.\nRotation follow: camera orbits the node, keeping it in frame.\nDead zone: camera only moves once the node exceeds the threshold.\n\nChoose the Camera3D by name; it is found anywhere in the current scene.",
 		"camera_node_name": "Camera3D to move when this brick is on a character or other object.\nType a name, Ctrl-drag a node, or use the picker.",
@@ -167,6 +184,8 @@ func get_tooltip_definitions() -> Dictionary:
 		"follow_rot_y": "Orbit the camera around the target's Y rotation axis.",
 		"follow_rot_z": "Orbit the camera around the target's Z rotation axis.",
 		"rotation_speed": "How quickly the camera interpolates toward the target rotation.\nIndependent from follow_speed.",
+		"frame_lock_on_target": "While the followed node has a Lock-On target (Lock-On action), aim between the two so both stay in view.",
+		"room_group": "Optional. Keeps the camera inside rooms, like a classic Zelda or Metroid camera.\nMake an Area3D for each room with a CollisionShape3D box covering the room's floor (tall enough to contain the player), and put them in this group.\nThe camera follows the player but never shows past the edges of the room the player is in, and slides to the next room when the player walks in. A room smaller than the view is centred.",
 	}
 
 
@@ -187,7 +206,7 @@ func get_field_visibility_rules(context_node: Node) -> Dictionary:
 	return shown
 
 
-func generate_code(node: Node, chain_name: String) -> Dictionary:
+func _generate_camera_code(node: Node, chain_name: String) -> Dictionary:
 	var camera_mode := node is Camera3D
 	var camera_node_name = str(properties.get("camera_node_name", "Camera3D")).strip_edges()
 	var target_node_name = str(properties.get("target_node_name", "")).strip_edges()
@@ -215,9 +234,10 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 	var has_dead_zone = not (dead_zone_x.is_empty() and dead_zone_y.is_empty() and dead_zone_z.is_empty())
 
 	# instance_name contributes to generated member names, so it must always be a valid GDScript identifier.
+	# Unnamed actions get a per-chain-slot base so two of them never share state.
 	var _base := _safe_identifier(instance_name)
 	if _base.is_empty():
-		_base = "smooth_follow"
+		_base = _safe_identifier("smooth_follow_%s" % chain_name)
 	var camera_var     = _base
 	var offset_var     = "_%s_offset"   % _base
 	var rot_offset_var = "_%s_rot"      % _base
@@ -233,6 +253,7 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 		member_vars.append("var %s_last_target_name: String = \"\"" % _base)
 	else:
 		member_vars.append("var %s: Camera3D = null" % camera_var)
+		member_vars.append("var %s_last_camera: Object = null" % camera_var)
 	member_vars.append("var %s: Vector3 = Vector3.ZERO" % offset_var)
 	member_vars.append("var %s: Vector3 = Vector3.ZERO" % rot_offset_var)
 	member_vars.append("var %s: bool = false" % init_flag_var)
@@ -247,7 +268,7 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 		lines.append("\t%s_target = null" % _base)
 		lines.append("\t%s = false" % init_flag_var)
 		lines.append("if %s_target == null and not _follow_name_%s.is_empty():" % [_base, chain_name])
-		lines.append("\tvar _found_target_%s = _lb_find_node_in_current_scene(_follow_name_%s)" % [chain_name, chain_name])
+		lines.append("\tvar _found_target_%s = _lb_find_target(_follow_name_%s)" % [chain_name, chain_name])
 		lines.append("\tif _found_target_%s is Node3D and _found_target_%s != self:" % [chain_name, chain_name])
 		lines.append("\t\t%s_target = _found_target_%s" % [_base, chain_name])
 		lines.append("if not %s_target:" % _base)
@@ -258,10 +279,14 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 		lines.append("if _node_name_%s.is_empty():" % chain_name)
 		lines.append("\tpush_warning(\"Smooth Follow Camera: No node name set\")")
 		lines.append("\t" + camera_var + " = null")
-		lines.append("elif " + camera_var + " == null or " + camera_var + ".name != _node_name_%s:" % chain_name)
-		lines.append("\tvar _found_node_%s = _lb_find_node_in_current_scene(_node_name_%s)" % [chain_name, chain_name])
+		lines.append("elif not is_instance_valid(" + camera_var + ") or " + camera_var + ".name != _node_name_%s:" % chain_name)
+		lines.append("\t" + camera_var + " = null  # cleared first so a failed lookup never keeps a stale target")
+		lines.append("\tvar _found_node_%s = _lb_find_target(_node_name_%s)" % [chain_name, chain_name])
 		lines.append("\tif _found_node_%s is Camera3D:" % chain_name)
+		lines.append("\t\tif " + camera_var + "_last_camera != _found_node_%s:" % chain_name)
+		lines.append("\t\t\t%s = false  # a different camera: capture its offset again" % init_flag_var)
 		lines.append("\t\t" + camera_var + " = _found_node_%s" % chain_name)
+		lines.append("\t\t" + camera_var + "_last_camera = _found_node_%s" % chain_name)
 		lines.append("\telif _found_node_%s:" % chain_name)
 		lines.append("\t\tpush_warning(\"Smooth Follow Camera: node '\" + str(_node_name_%s) + \"' is not a Camera3D\")" % chain_name)
 		lines.append("if not %s:" % camera_var)
@@ -280,7 +305,7 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 		lines.append("\tvar _rot_source_name_%s = \"%s\"" % [chain_name, _gd_string(rotation_source_node_name)])
 		lines.append("\tvar _rot_source: Node3D = %s" % generated_target)
 		lines.append("\tif not _rot_source_name_%s.is_empty():" % chain_name)
-		lines.append("\t\tvar _found_rot_source_%s = _lb_find_node_in_current_scene(_rot_source_name_%s)" % [chain_name, chain_name])
+		lines.append("\t\tvar _found_rot_source_%s = _lb_find_target(_rot_source_name_%s)" % [chain_name, chain_name])
 		lines.append("\t\tif _found_rot_source_%s is Node3D:" % chain_name)
 		lines.append("\t\t\t_rot_source = _found_rot_source_%s" % chain_name)
 		lines.append("\t\telif _found_rot_source_%s:" % chain_name)
@@ -309,8 +334,21 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 	else:
 		lines.append("\t\t%s = %s.global_rotation - %s.global_rotation" % [rot_offset_var, generated_camera, generated_target])
 	lines.append("\t\t%s = true" % init_flag_var)
-	lines.append("\t\treturn")
+	# The first frame only captures the offset. The follow code below goes in an
+	# else-branch (a `return` here would also skip every later action in the chain).
+	var follow_start := lines.size()
 
+	if bool(properties.get("frame_lock_on_target", false)):
+		lines.append("\t# Lock-On framing: follow the point halfway to the Lock-On target")
+		lines.append("\tvar _lock_target_%s = %s.get_meta(\"_lb_lock_target\") if %s.has_meta(\"_lb_lock_target\") else null" % [chain_name, generated_target, generated_target])
+		lines.append("\tif is_instance_valid(_lock_target_%s) and _lock_target_%s is Node3D:" % [chain_name, chain_name])
+		lines.append("\t\t_follow_pos_%s = _follow_pos_%s.lerp(_lock_target_%s.global_position, 0.5)" % [chain_name, chain_name, chain_name])
+	var room_group := str(properties.get("room_group", "")).strip_edges()
+	if not room_group.is_empty():
+		member_vars.append("const LBCameraRooms = preload(\"res://addons/logic_bricks/runtime/camera_rooms.gd\")")
+		lines.append("\t# Camera rooms: keep the view inside the room the followed node is in")
+		lines.append("\t_follow_pos_%s = LBCameraRooms.clamp_focus(%s, %s.global_position, _follow_pos_%s, %s, \"%s\")" % [
+			chain_name, generated_camera, generated_target, chain_name, offset_var, _gd_string(room_group)])
 	lines.append("\tvar _cam_pos = %s.global_position" % generated_camera)
 	lines.append("\t")
 
@@ -364,21 +402,21 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 			lines.append("\t")
 			lines.append("\tvar _new_pos = _cam_pos")
 			if follow_pos_x:
-				lines.append("\t_new_pos.x = lerp(_cam_pos.x, _follow_target.x, %s * _delta)" % follow_speed)
+				lines.append("\t_new_pos.x = lerp(_cam_pos.x, _follow_target.x, clampf(%s * _delta, 0.0, 1.0))" % follow_speed)
 			if follow_pos_y:
-				lines.append("\t_new_pos.y = lerp(_cam_pos.y, _follow_target.y, %s * _delta)" % follow_speed)
+				lines.append("\t_new_pos.y = lerp(_cam_pos.y, _follow_target.y, clampf(%s * _delta, 0.0, 1.0))" % follow_speed)
 			if follow_pos_z:
-				lines.append("\t_new_pos.z = lerp(_cam_pos.z, _follow_target.z, %s * _delta)" % follow_speed)
+				lines.append("\t_new_pos.z = lerp(_cam_pos.z, _follow_target.z, clampf(%s * _delta, 0.0, 1.0))" % follow_speed)
 
 		else:
 			lines.append("\t")
 			lines.append("\tvar _new_pos = _cam_pos")
 			if follow_pos_x:
-				lines.append("\t_new_pos.x = lerp(_cam_pos.x, _desired_pos.x, %s * _delta)" % follow_speed)
+				lines.append("\t_new_pos.x = lerp(_cam_pos.x, _desired_pos.x, clampf(%s * _delta, 0.0, 1.0))" % follow_speed)
 			if follow_pos_y:
-				lines.append("\t_new_pos.y = lerp(_cam_pos.y, _desired_pos.y, %s * _delta)" % follow_speed)
+				lines.append("\t_new_pos.y = lerp(_cam_pos.y, _desired_pos.y, clampf(%s * _delta, 0.0, 1.0))" % follow_speed)
 			if follow_pos_z:
-				lines.append("\t_new_pos.z = lerp(_cam_pos.z, _desired_pos.z, %s * _delta)" % follow_speed)
+				lines.append("\t_new_pos.z = lerp(_cam_pos.z, _desired_pos.z, clampf(%s * _delta, 0.0, 1.0))" % follow_speed)
 
 		lines.append("\t%s.global_position = _new_pos" % generated_camera)
 
@@ -389,12 +427,19 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 		lines.append("\tvar _cam_rot = %s.global_rotation" % generated_camera)
 		lines.append("\tvar _new_rot = _cam_rot")
 		if follow_rot_x:
-			lines.append("\t_new_rot.x = lerp_angle(_cam_rot.x, _desired_rot.x, %s * _delta)" % rotation_speed)
+			lines.append("\t_new_rot.x = lerp_angle(_cam_rot.x, _desired_rot.x, clampf(%s * _delta, 0.0, 1.0))" % rotation_speed)
 		if follow_rot_y:
-			lines.append("\t_new_rot.y = lerp_angle(_cam_rot.y, _desired_rot.y, %s * _delta)" % rotation_speed)
+			lines.append("\t_new_rot.y = lerp_angle(_cam_rot.y, _desired_rot.y, clampf(%s * _delta, 0.0, 1.0))" % rotation_speed)
 		if follow_rot_z:
-			lines.append("\t_new_rot.z = lerp_angle(_cam_rot.z, _desired_rot.z, %s * _delta)" % rotation_speed)
+			lines.append("\t_new_rot.z = lerp_angle(_cam_rot.z, _desired_rot.z, clampf(%s * _delta, 0.0, 1.0))" % rotation_speed)
 		lines.append("\t%s.global_rotation = _new_rot" % generated_camera)
+
+	var follow_lines: Array[String] = []
+	for i in range(follow_start, lines.size()):
+		follow_lines.append("\t" + lines[i])
+	lines.resize(follow_start)
+	lines.append("\telse:")
+	lines.append_array(follow_lines)
 
 	return {
 		"actuator_code": "\n".join(lines),
@@ -436,3 +481,24 @@ func _safe_identifier(value: String) -> String:
 	if sanitized.substr(0, 1).is_valid_int():
 		sanitized = "brick_" + sanitized
 	return sanitized
+
+
+func get_property_definitions() -> Array:
+	var definitions := _camera_property_definitions()
+	definitions.append_array(RacingCamera.property_definitions())
+	return definitions
+
+
+func get_tooltip_definitions() -> Dictionary:
+	var tips := _camera_tooltip_definitions()
+	tips.merge(RacingCamera.tooltips())
+	return tips
+
+
+func generate_code(node: Node, chain_name: String) -> Dictionary:
+	var result := _generate_camera_code(node, chain_name)
+	var base := _safe_identifier(instance_name)
+	if base.is_empty():
+		base = _safe_identifier("smooth_follow_%s" % chain_name)
+	var on_camera := node is Camera3D
+	return RacingCamera.wrap(self, result, "self" if on_camera else base, ("%s_target" % base) if on_camera else "self")

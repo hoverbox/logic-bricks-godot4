@@ -1,0 +1,6 @@
+[gd_scene format=3 uid="uid://s44dt4oon83y"]
+
+[ext_resource type="Script" uid="uid://drd2karufxutw" path="res://addons/logic_bricks/tests/behaviour/lb_sweep.gd" id="1"]
+
+[node name="LBSweep" type="Node" unique_id=354915888]
+script = ExtResource("1")

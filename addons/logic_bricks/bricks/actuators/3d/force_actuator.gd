@@ -109,7 +109,7 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 			code_lines.append("var _force = global_transform.basis.orthonormalized() * Vector3(%s, %s, %s)" % [vx, vy, vz])
 		else:
 			code_lines.append("var _force = Vector3(%s, %s, %s)" % [vx, vy, vz])
-		code_lines.append("if _force.length() > %s:" % vmax)
+		code_lines.append("if %s > 0.0 and _force.length() > %s:  # 0 = unlimited" % [vmax, vmax])
 		code_lines.append("\t_force = _force.normalized() * %s" % vmax)
 		code_lines.append("apply_central_force(_force)")
 	else:

@@ -4,7 +4,7 @@
 <head>
 <meta charset="utf-8"/>
 <meta content="width=device-width,initial-scale=1" name="viewport"/>
-<meta content="21 actions available for UI workflows." name="description"/>
+<meta content="25 actions available for UI workflows." name="description"/>
 <title>
    UI Actions | Logic Bricks Documentation
   </title>
@@ -50,7 +50,7 @@
       UI Actions
      </h1>
 <p class="lead">
-      21 actions available for UI workflows.
+      24 actions available for UI workflows.
      </p>
 <div aria-label="Page information" class="page-reading-meta">
 <span>
@@ -443,6 +443,20 @@
 <tr>
 <td>
 <code>
+sound_name
+</code>
+</td>
+<td>
+Sound Name
+<br/>
+<small>
+Give this sound a name (for example Footsteps) so an Audio FX brick can add effects to it.<br/>Every audio brick using the same name is affected together. Leave empty for no effects.
+</small>
+</td>
+</tr>
+<tr>
+<td>
+<code>
             fade_duration
            </code>
 </td>
@@ -527,6 +541,9 @@
           Related bricks
          </h4>
 <div class="related-link-list">
+<a href="actuators-ui.html#audio-fx-ui">
+Audio FX
+</a>
 <a href="actuators-ui.html#music-ui">
            Music
           </a>
@@ -908,6 +925,568 @@
 </figcaption>
 </figure>
 </section>
+<section class="brick actuator" data-compatibility="3d 2d ui" data-search="Audio FX Add, remove, or clear effects (muffle, reverb, echo, radio...) on a named sound from the 2D Audio, 3D Audio, or Music bricks. Muffle Reverb Pitch Shift Distortion Echo Radio Chorus Phaser underwater cave pause menu Right-click → Actions" id="audio-fx-ui">
+<div class="brick-heading">
+<span class="badge">
+action • ui
+</span>
+<h2>
+Audio FX
+</h2>
+<div class="brick-xp-meta">
+<span class="compatibility-badge compatibility-3d" title="Available for 3D nodes">
+3D
+</span>
+<span class="compatibility-badge compatibility-2d" title="Available for 2D nodes">
+2D
+</span>
+<span class="compatibility-badge compatibility-ui" title="Available for UI nodes">
+UI
+</span>
+</div>
+</div>
+<p>
+Adds effects to a sound played by the 2D Audio, 3D Audio, or Music bricks. Give those bricks a <b>Sound Name</b> (for example Footsteps), then type the same name here. Effects fade in and out smoothly and can be added before or while the sound plays.
+</p>
+<div class="meta-grid">
+<div>
+<strong>
+Menu
+</strong>
+<span>
+Right-click → Actions
+</span>
+</div>
+</div>
+<h3>
+Options
+</h3>
+<p>
+Only the settings for the chosen Effect are shown on the brick.
+</p>
+<table class="option-table">
+<thead>
+<tr>
+<th>
+Property
+</th>
+<th>
+Details
+</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>
+<code>
+mode
+</code>
+</td>
+<td>
+Mode
+<br/>
+<small>
+Choices: Add, Remove, Clear All
+</small>
+<br/>
+<small>
+Default:
+<code>
+Add
+</code>
+</small>
+<br/>
+<small>
+Add: put the effect on the sound (or update it if it is already there).<br/>Remove: fade the effect out and take it off.<br/>Clear All: remove every effect from the sound.
+</small>
+</td>
+</tr>
+<tr>
+<td>
+<code>
+sound_name
+</code>
+</td>
+<td>
+Sound Name
+<br/>
+<small>
+Required
+</small>
+<br/>
+<small>
+The Sound Name typed on the 2D Audio, 3D Audio, or Music bricks.<br/>Every audio brick with this name gets the effect.
+</small>
+</td>
+</tr>
+<tr>
+<td>
+<code>
+effect
+</code>
+</td>
+<td>
+Effect
+<br/>
+<small>
+Choices: Muffle, Reverb, Pitch Shift, Distortion, Echo, Radio, Chorus, Phaser
+</small>
+<br/>
+<small>
+Default:
+<code>
+Muffle
+</code>
+</small>
+<br/>
+<small>
+Muffle: underwater, pause menus, ringing ears, sounds behind a wall.<br/>Reverb: caves, halls, bathrooms.<br/>Pitch Shift: slow motion or chipmunk voices without changing speed.<br/>Distortion: low health, damage, a broken speaker.<br/>Echo: canyons and big empty spaces.<br/>Radio: walkie-talkies, phones, intercoms.<br/>Chorus: dreamy or magical sounds.<br/>Phaser: dazed, sci-fi, or swirling sounds.
+</small>
+</td>
+</tr>
+<tr>
+<td>
+<code>
+cutoff_hz
+</code>
+</td>
+<td>
+Cutoff Hz
+<br/>
+<small>
+Muffle only
+</small>
+<br/>
+<small>
+Range: 100 to 20000
+</small>
+<br/>
+<small>
+Default:
+<code>
+800.0
+</code>
+</small>
+<br/>
+<small>
+How muffled the sound gets. Sounds above this pitch are removed.<br/>Lower = more muffled. 500-1000 sounds underwater.
+</small>
+</td>
+</tr>
+<tr>
+<td>
+<code>
+room_size
+</code>
+</td>
+<td>
+Room Size
+<br/>
+<small>
+Reverb only
+</small>
+<br/>
+<small>
+Range: 0.0 to 1.0
+</small>
+<br/>
+<small>
+Default:
+<code>
+0.8
+</code>
+</small>
+<br/>
+<small>
+How big the room sounds. 0 = small closet, 1 = huge cathedral.
+</small>
+</td>
+</tr>
+<tr>
+<td>
+<code>
+wet
+</code>
+</td>
+<td>
+Wet
+<br/>
+<small>
+Reverb and Chorus
+</small>
+<br/>
+<small>
+Range: 0.0 to 1.0
+</small>
+<br/>
+<small>
+Default:
+<code>
+0.4
+</code>
+</small>
+<br/>
+<small>
+How much of the effect you hear mixed in with the normal sound.<br/>0 = none, 1 = as strong as possible.
+</small>
+</td>
+</tr>
+<tr>
+<td>
+<code>
+pitch_scale
+</code>
+</td>
+<td>
+Pitch Scale
+<br/>
+<small>
+Pitch Shift only
+</small>
+<br/>
+<small>
+Range: 0.25 to 2.0
+</small>
+<br/>
+<small>
+Default:
+<code>
+0.7
+</code>
+</small>
+<br/>
+<small>
+New pitch. 1.0 = normal, below 1 = deeper, above 1 = higher.<br/>Unlike the Pitch field on the audio bricks, this does not change the playback speed.
+</small>
+</td>
+</tr>
+<tr>
+<td>
+<code>
+drive
+</code>
+</td>
+<td>
+Drive
+<br/>
+<small>
+Distortion only
+</small>
+<br/>
+<small>
+Range: 0.0 to 1.0
+</small>
+<br/>
+<small>
+Default:
+<code>
+0.5
+</code>
+</small>
+<br/>
+<small>
+How crunchy the distortion is. 0 = clean, 1 = very distorted.
+</small>
+</td>
+</tr>
+<tr>
+<td>
+<code>
+delay_ms
+</code>
+</td>
+<td>
+Delay Ms
+<br/>
+<small>
+Echo only
+</small>
+<br/>
+<small>
+Range: 20 to 1500
+</small>
+<br/>
+<small>
+Default:
+<code>
+300.0
+</code>
+</small>
+<br/>
+<small>
+Time between each echo in milliseconds. 1000 ms = 1 second.
+</small>
+</td>
+</tr>
+<tr>
+<td>
+<code>
+feedback
+</code>
+</td>
+<td>
+Feedback
+<br/>
+<small>
+Echo only
+</small>
+<br/>
+<small>
+Range: 0.0 to 0.9
+</small>
+<br/>
+<small>
+Default:
+<code>
+0.4
+</code>
+</small>
+<br/>
+<small>
+How much each echo repeats. 0 = one echo, higher = echoes keep bouncing.
+</small>
+</td>
+</tr>
+<tr>
+<td>
+<code>
+low_cut_hz
+</code>
+</td>
+<td>
+Low Cut Hz
+<br/>
+<small>
+Radio only
+</small>
+<br/>
+<small>
+Range: 20 to 2000
+</small>
+<br/>
+<small>
+Default:
+<code>
+400.0
+</code>
+</small>
+<br/>
+<small>
+Removes deep sounds below this pitch. Higher = thinner, tinnier sound.
+</small>
+</td>
+</tr>
+<tr>
+<td>
+<code>
+high_cut_hz
+</code>
+</td>
+<td>
+High Cut Hz
+<br/>
+<small>
+Radio only
+</small>
+<br/>
+<small>
+Range: 1000 to 10000
+</small>
+<br/>
+<small>
+Default:
+<code>
+3000.0
+</code>
+</small>
+<br/>
+<small>
+Removes bright sounds above this pitch. Lower = more muffled, cheaper speaker.
+</small>
+</td>
+</tr>
+<tr>
+<td>
+<code>
+depth
+</code>
+</td>
+<td>
+Depth
+<br/>
+<small>
+Phaser only
+</small>
+<br/>
+<small>
+Range: 0.1 to 4.0
+</small>
+<br/>
+<small>
+Default:
+<code>
+0.7
+</code>
+</small>
+<br/>
+<small>
+How strong the phaser sweep is.
+</small>
+</td>
+</tr>
+<tr>
+<td>
+<code>
+rate_hz
+</code>
+</td>
+<td>
+Rate Hz
+<br/>
+<small>
+Phaser only
+</small>
+<br/>
+<small>
+Range: 0.01 to 10.0
+</small>
+<br/>
+<small>
+Default:
+<code>
+0.5
+</code>
+</small>
+<br/>
+<small>
+How fast the phaser sweeps, in sweeps per second.
+</small>
+</td>
+</tr>
+<tr>
+<td>
+<code>
+fade_time
+</code>
+</td>
+<td>
+Fade Time
+<br/>
+<small>
+Range: 0.0 to 10.0
+</small>
+<br/>
+<small>
+Default:
+<code>
+0.5
+</code>
+</small>
+<br/>
+<small>
+Seconds to fade the effect in (Add) or out (Remove). 0 = instant.
+</small>
+</td>
+</tr>
+<tr>
+<td>
+<code>
+keep_after_exit
+</code>
+</td>
+<td>
+Keep After Exit
+<br/>
+<small>
+Default:
+<code>
+false
+</code>
+</small>
+<br/>
+<small>
+Off: the effect is removed automatically when this node leaves the scene (for example when the level changes).<br/>On: the effect stays until a Remove or Clear All brick takes it off.
+</small>
+</td>
+</tr>
+</tbody>
+</table>
+<details class="brick-guidance collapsible-guidance" open="">
+<summary>
+Using this brick
+</summary>
+<div class="guidance-columns">
+<section class="guidance-panel uses">
+<h4>
+Typical uses
+</h4>
+<ul>
+<li>
+Muffle footsteps and gunshots while the player is underwater.
+</li>
+<li>
+Add reverb to the player's sounds inside a cave zone.
+</li>
+<li>
+Muffle the music while the pause menu is open.
+</li>
+<li>
+Give walkie-talkie dialog a Radio effect.
+</li>
+</ul>
+</section>
+<section class="guidance-panel example">
+<h4>
+Example chain
+</h4>
+<div aria-label="Example logic chain" class="logic-chain">
+<span class="chain-node">
+Collision
+</span>
+<span aria-hidden="true" class="chain-arrow">
+→
+</span>
+<span class="chain-node">
+Gate
+</span>
+<span aria-hidden="true" class="chain-arrow">
+→
+</span>
+<span class="chain-node">
+Audio FX
+</span>
+</div>
+</section>
+</div>
+<div class="guidance-notes">
+<div class="mini-callout tip">
+<strong>
+Tip
+</strong>
+Give the audio brick a Sound Name first, then type exactly the same name here. Capital letters matter: Footsteps and footsteps are different sounds.
+</div>
+<div class="mini-callout caution">
+<strong>
+Common mistake
+</strong>
+Expecting Audio FX to change a sound that has no Sound Name. Only audio bricks with a matching Sound Name are affected.
+</div>
+</div>
+<section class="related-bricks">
+<h4>
+Related bricks
+</h4>
+<div class="related-link-list">
+<a href="actuators-ui.html#2d-audio-ui">
+2D Audio
+</a>
+<a href="actuators-ui.html#music-ui">
+Music
+</a>
+</div>
+</section>
+</details>
+</section>
 <section class="brick actuator" data-compatibility="ui" data-search="Button Controls a BaseButton such as Button, CheckBox, or TextureButton. Actions" id="button-ui">
 <div class="brick-heading">
 <span class="badge">
@@ -1086,6 +1665,714 @@
          </strong>
 <span>
           
+         </span>
+</figcaption>
+</figure>
+</section>
+<section class="brick actuator" data-compatibility="3d 2d ui" data-search="Cursor Changes the mouse cursor: a default image for the game, one shown while hovering, or the held item&#x27;s icon. Actions" id="cursor-ui">
+<div class="brick-heading">
+<span class="badge">
+ action • common
+</span>
+<h2>
+ Cursor
+</h2>
+<div class="brick-xp-meta">
+<span class="compatibility-badge compatibility-3d" title="Available for 3D nodes">
+ 3D
+</span>
+<span class="compatibility-badge compatibility-2d" title="Available for 2D nodes">
+ 2D
+</span>
+<span class="compatibility-badge compatibility-ui" title="Available for UI nodes">
+ UI
+</span>
+</div>
+</div>
+<p>
+ Changes the mouse cursor: a default image for the game, one shown while hovering, or the held item&#x27;s icon.
+</p>
+<div class="callout tip"><strong>Who wins</strong>
+<p>When several Cursor actions want the cursor at once: <b>Held Item</b> beats <b>While Active</b> (hover), which beats <b>Set Default</b>. While Active goes back by itself a moment after its chain stops, so Mouse (Hover Object) → Cursor (While Active, Pointing Hand) shows a hand only over that object.</p></div>
+<div class="meta-grid">
+<div>
+<strong>
+ Menu
+</strong>
+<span>
+ Right-click → Actions
+</span>
+</div>
+</div>
+<h3>
+ Options
+</h3>
+<table class="option-table">
+<thead>
+<tr>
+<th>
+ Property
+</th>
+<th>
+ Details
+</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>
+<code>
+ action
+</code>
+</td>
+<td>
+ Action
+ <br/>
+ <small>
+ Choices: Set Default, While Active, Held Item, Clear Held Item, Reset
+</small>
+ <br/>
+ <small>
+ Default:
+ <code>
+  Set Default
+ </code>
+</small>
+ <br/>
+ <small>
+ Set Default: the normal cursor for the whole game (stays after scene changes).<br/>While Active: only while this chain is active. Pair with Mouse &gt; Hover Object to show a hand over a hotspot; it goes back by itself when the mouse leaves.<br/>Held Item: show an inventory item&#x27;s icon until Clear Held Item (e.g. after Inventory &gt; Use Clicked Slot).<br/>Clear Held Item: stop showing the item.<br/>Reset: back to the normal system arrow.
+</small>
+</td>
+</tr>
+<tr>
+<td>
+<code>
+ image
+</code>
+</td>
+<td>
+ Image
+ <br/>
+ <small>
+ The cursor picture (PNG, SVG...). Click to choose one, drag one here from the FileSystem dock, right-click to remove it.<br/>No picture = use the built-in Shape below.
+</small>
+</td>
+</tr>
+<tr>
+<td>
+<code>
+ shape
+</code>
+</td>
+<td>
+ Shape
+ <br/>
+ <small>
+ Choices: Arrow, Pointing Hand, Cross, Move, Help, Forbidden, Drag, Can Drop, IBeam, Wait, Busy
+</small>
+ <br/>
+ <small>
+ Default:
+ <code>
+  Arrow
+ </code>
+</small>
+ <br/>
+ <small>
+ Built-in system cursor used when there is no picture, e.g. Pointing Hand over hotspots.
+</small>
+</td>
+</tr>
+<tr>
+<td>
+<code>
+ size
+</code>
+</td>
+<td>
+ Size
+ <br/>
+ <small>
+ Default:
+ <code>
+  32
+ </code>
+</small>
+ <br/>
+ <small>
+ Longest side of the cursor in pixels; big pictures are shrunk to fit. 0 = the picture&#x27;s own size. Godot can&#x27;t show cursors bigger than 256.
+</small>
+</td>
+</tr>
+<tr>
+<td>
+<code>
+ hotspot_x
+</code>
+</td>
+<td>
+ Hotspot X
+ <br/>
+ <small>
+ Default:
+ <code>
+  0
+ </code>
+</small>
+ <br/>
+ <small>
+ The pixel that does the clicking, counted from the cursor&#x27;s left edge (after Size). 0, 0 = the top-left corner, right for an arrow; use the middle for a crosshair.
+</small>
+</td>
+</tr>
+<tr>
+<td>
+<code>
+ hotspot_y
+</code>
+</td>
+<td>
+ Hotspot Y
+ <br/>
+ <small>
+ Default:
+ <code>
+  0
+ </code>
+</small>
+ <br/>
+ <small>
+ The pixel that does the clicking, counted from the cursor&#x27;s top edge (after Size).
+</small>
+</td>
+</tr>
+<tr>
+<td>
+<code>
+ item_from
+</code>
+</td>
+<td>
+ Item From
+ <br/>
+ <small>
+ Choices: Item Name, String Variable
+</small>
+ <br/>
+ <small>
+ Default:
+ <code>
+  Item Name
+ </code>
+</small>
+ <br/>
+ <small>
+ Item Name: always this item.<br/>String Variable: the item named in a variable, e.g. the one Inventory &gt; Use Clicked Slot stores. An empty variable clears the held item.
+</small>
+</td>
+</tr>
+<tr>
+<td>
+<code>
+ item
+</code>
+</td>
+<td>
+ Item
+ <br/>
+ <small>
+ The item whose icon becomes the cursor.
+</small>
+</td>
+</tr>
+<tr>
+<td>
+<code>
+ item_variable
+</code>
+</td>
+<td>
+ Item Variable
+ <br/>
+ <small>
+ String variable holding the item&#x27;s name.
+</small>
+</td>
+</tr>
+<tr>
+<td>
+<code>
+ item_size
+</code>
+</td>
+<td>
+ Item Size
+ <br/>
+ <small>
+ Default:
+ <code>
+  48
+ </code>
+</small>
+ <br/>
+ <small>
+ Size of the item cursor in pixels. Its middle does the clicking.
+</small>
+</td>
+</tr>
+<tr>
+<td>
+<code>
+ item_list
+</code>
+</td>
+<td>
+ Item List
+ <br/>
+ <small>
+ Default:
+ <code>
+  res://item_list.tres
+ </code>
+</small>
+ <br/>
+ <small>
+ The shared item list with the item icons (the same one the Inventory bricks use).
+</small>
+</td>
+</tr>
+</tbody>
+</table>
+<details class="brick-guidance collapsible-guidance" open="">
+<summary>
+ Using this brick
+</summary>
+<div class="guidance-columns">
+<section class="guidance-panel uses">
+<h4>
+ Typical uses
+</h4>
+<ul>
+<li>
+ Set a custom arrow for the whole game on the first scene (Always → Set Default).
+</li>
+<li>
+ Show a hand over hotspots (Mouse Hover Object → While Active).
+</li>
+<li>
+ Show the item picked in the inventory as the cursor (Inventory Use Clicked Slot → Held Item from its String variable).
+</li>
+</ul>
+</section>
+<section class="guidance-panel example">
+<h4>
+ Example chain
+</h4>
+<div aria-label="Example logic chain" class="logic-chain">
+<span class="chain-node">
+ Mouse (Hover Object)
+</span>
+<span aria-hidden="true" class="chain-arrow">
+ →
+</span>
+<span class="chain-node">
+ Gate
+</span>
+<span aria-hidden="true" class="chain-arrow">
+ →
+</span>
+<span class="chain-node">
+ Cursor (While Active)
+</span>
+</div>
+</section>
+</div>
+<div class="guidance-notes">
+<div class="mini-callout tip">
+<strong>
+ Tip
+</strong>
+ No picture yet? Leave Image empty and pick a built-in Shape such as Pointing Hand.
+</div>
+<div class="mini-callout caution">
+<strong>
+ Common mistake
+</strong>
+ Making the hotspot pixel the middle of an arrow picture. Hotspot 0, 0 is the top-left corner, which is right for an arrow; use the middle for a crosshair.
+</div>
+</div>
+<section class="related-bricks">
+<h4>
+ Related bricks
+</h4>
+<div class="related-link-list">
+<a href="sensors-3d.html#mouse-common">
+ Mouse trigger
+</a>
+<a href="actuators-3d.html#highlight-3d">
+ Highlight
+</a>
+<a href="actuators-ui.html#inventory-ui">
+ Inventory
+</a>
+</div>
+</section>
+</details>
+<figure class="screenshot compact">
+<div class="screenshot-image">
+<img alt="Cursor brick in the Logic Bricks editor" decoding="async" loading="lazy" src="assets/images/screenshots/bricks/cursoractuator-ui.png"/>
+</div>
+<figcaption>
+<strong class="screenshot-caption-title">
+ Cursor
+</strong>
+<span>
+</span>
+</figcaption>
+</figure>
+</section>
+<section class="brick actuator" data-compatibility="3d 2d ui" data-search="Dialog Plays a conversation one line at a time in one or more dialog boxes, with optional player responses. dialogue conversation talk npc speech text box branching choices responses Actions" id="dialog-ui">
+<div class="brick-heading">
+<span class="badge">
+         action • ui
+        </span>
+<h2>
+         Dialog
+        </h2>
+<div class="brick-xp-meta">
+<span class="compatibility-badge compatibility-3d" title="Available for 3D nodes">
+          3D
+         </span>
+<span class="compatibility-badge compatibility-2d" title="Available for 2D nodes">
+          2D
+         </span>
+<span class="compatibility-badge compatibility-ui" title="Available for UI nodes">
+          UI
+         </span>
+</div>
+</div>
+<p>
+        Plays a conversation one line at a time in one or more dialog boxes, with optional player responses.
+       </p>
+<div class="callout note how-to">
+<strong>How to use it</strong>
+<ol class="chapter-steps">
+<li><span><b>Make the dialog box.</b> The quickest way is UI Builder's <b>Dialogue Box</b> template: it already has the pieces the action fills in. Give it a clear name in the Scene dock, such as <code>NPCDialog</code>. For a separate box for the player's answers, add the template again and name it <code>PlayerDialog</code>. To build your own box, make a Control (or CanvasLayer) with a <code>Label</code> or <code>RichTextLabel</code> named <code>DialogueText</code> inside it (required). Optional pieces: a Label named <code>SpeakerName</code>, a TextureRect (or frame) named <code>Portrait</code> and a Button named <code>NextButton</code>. Names are matched by how they start, so <code>DialogueText2</code> works too. The box can start hidden: it is shown automatically.</span></li>
+<li><span><b>Pick the node that runs the conversation.</b> Select the dialog box itself (or the UI node around it) and add the action: <b>Right-click → Actions → Dialog</b>.</span></li>
+<li><span><b>Write the lines.</b> Press <b>+</b> to add a line, then fill in <b>Box</b> (the dialog box's name: type it, or Ctrl-drag the box from the Scene dock), <b>Speaker</b> (optional; written into SpeakerName), the <b>text</b>, and an optional <b>Portrait</b> picture. A new line copies the box, speaker and portrait of the line above, so a long speech is quick to type. Lines play from top to bottom.</span></li>
+<li><span><b>Connect a trigger that fires once per press.</b> Use a <b>Button</b> trigger set to <b>Just Pressed</b> on <code>NextButton</code>, or an <b>Input</b> trigger set to <b>Just Pressed</b> (for example <code>ui_accept</code>). Every time the action runs, the next line shows, so the first press starts the conversation.</span></li>
+<li><span><b>Optional: let the player answer.</b> Tick <b>Player responses</b> on a line. In <b>in</b>, choose the box the answers appear in (for example <code>PlayerDialog</code>; leave it empty to use the line's own box). Press <b>+ Response</b> for each answer and set <b>→ line</b> to the line number it jumps to (empty = the next line, <code>end</code> = finish the conversation). The player picks with the number keys 1-9, Up/Down and Enter, the mouse, or the action's own trigger (which picks the highlighted answer).</span></li>
+<li><span><b>Optional: join branches back up.</b> On the last line of a branch, set <b>Then</b> to the line number the conversation continues from, or <code>end</code>. Line numbers in Then and in answers update automatically when you move or remove lines.</span></li>
+<li><span><b>Choose what happens at the end</b> under <b>When It Ends</b> (see Options), then <b>press Apply Code</b> and run the scene.</span></li>
+</ol>
+</div>
+<div class="callout tip">
+<strong>Example: a shopkeeper with a choice</strong>
+<ul class="brick-description-list"><li>Line 1 — Box <code>NPCDialog</code>, Speaker <code>Shopkeeper</code>: <i>Welcome! Want to buy a potion?</i> Player responses ticked, in <code>PlayerDialog</code>: <i>Yes please</i> → line 2, <i>No thanks</i> → line 3.</li><li>Line 2 — <i>Here you go!</i> Then: <code>end</code>.</li><li>Line 3 — <i>Come back any time.</i></li></ul><p>Set <b>Send Signal At End</b> or <b>Set True At End</b> to react when the talk is over, for example to give the potion with an Inventory action.</p>
+</div>
+<div class="meta-grid">
+<div>
+<strong>
+          Menu
+         </strong>
+<span>
+          Right-click → Actions
+         </span>
+</div>
+</div>
+<h3>
+        Options
+       </h3>
+<table class="option-table">
+<thead>
+<tr>
+<th>
+           Property
+          </th>
+<th>
+           Details
+          </th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>
+<code>
+            lines
+           </code>
+</td>
+<td>
+           Lines
+           <br/>
+<small>
+            Default:
+            <code>
+             []
+            </code>
+           </small>
+           <br/>
+<small>
+            The conversation, in order. Each line has: <b>Box</b> (the dialog box that shows it), <b>Speaker</b> (optional), the <b>text</b>, <b>Portrait</b> (optional picture), <b>Then</b> (the line that comes next: a line number, <code>end</code>, or empty for the next line), and <b>Player responses</b> (answers the player picks from, each with <b>→ line</b>; up to 9).
+           </small>
+</td>
+</tr>
+<tr>
+<td>
+<code>
+            typewriter
+           </code>
+</td>
+<td>
+           Typewriter
+           <br/>
+<small>
+            Default:
+            <code>
+             false
+            </code>
+           </small>
+           <br/>
+<small>
+            Type each line out letter by letter. Running the action while a line is typing shows the rest of it at once.
+           </small>
+</td>
+</tr>
+<tr>
+<td>
+<code>
+            letters_per_second
+           </code>
+</td>
+<td>
+           Letters Per Second
+           <br/>
+<small>
+            Default:
+            <code>
+             40.0
+            </code>
+           </small>
+           <br/>
+<small>
+            Typewriter only. Typing speed (1-200).
+           </small>
+</td>
+</tr>
+<tr>
+<td>
+<code>
+            hide_other_boxes
+           </code>
+</td>
+<td>
+           Hide Other Boxes
+           <br/>
+<small>
+            Default:
+            <code>
+             true
+            </code>
+           </small>
+           <br/>
+<small>
+            Only the box of the current line is visible (plus the box showing the player's answers).
+           </small>
+</td>
+</tr>
+<tr class="option-group">
+<td colspan="2">
+<strong>When It Ends</strong>
+</td>
+</tr>
+<tr>
+<td>
+<code>
+            hide_boxes_at_end
+           </code>
+</td>
+<td>
+           Hide Boxes At End
+           <br/>
+<small>
+            Default:
+            <code>
+             true
+            </code>
+           </small>
+           <br/>
+<small>
+            Hide every box of this conversation after the last line.
+           </small>
+</td>
+</tr>
+<tr>
+<td>
+<code>
+            restart_at_end
+           </code>
+</td>
+<td>
+           Restart At End
+           <br/>
+<small>
+            Default:
+            <code>
+             true
+            </code>
+           </small>
+           <br/>
+<small>
+            On: running the action again after the end starts the conversation over.<br/>Off: the conversation plays only once.
+           </small>
+</td>
+</tr>
+<tr>
+<td>
+<code>
+            send_signal_at_end
+           </code>
+</td>
+<td>
+           Send Signal At End
+           <br/>
+<small>
+            Optional. Sends this signal when the conversation ends. Catch it with a Signal Receive trigger (for example to open a door or give an item).
+           </small>
+</td>
+</tr>
+<tr>
+<td>
+<code>
+ send_signal_at_start
+</code>
+</td>
+<td>
+ Send Signal At Start
+ <br/>
+ <small>
+ Optional. Sends this signal when the conversation starts (the first line shows). Catch it with a Signal Receive trigger, for example to switch the player to a Talking state, and back with Send Signal At End, so they can't walk away mid-conversation.
+</small>
+</td>
+</tr>
+<tr>
+<td>
+<code>
+            set_true_at_end
+           </code>
+</td>
+<td>
+           Set True At End
+           <br/>
+<small>
+            Optional bool variable set to true when the conversation ends. A Compare Variable trigger can react to it.
+           </small>
+</td>
+</tr>
+</tbody>
+</table>
+<details class="brick-guidance collapsible-guidance" open="">
+<summary>
+         Using this brick
+        </summary>
+<div class="guidance-columns">
+<section class="guidance-panel uses">
+<h4>
+           Typical uses
+          </h4>
+<ul>
+<li>
+            NPC conversations, signs and notes the player reads one page at a time.
+           </li>
+<li>
+            Branching talks where the player picks an answer.
+           </li>
+<li>
+            Two-box conversations: the NPC talks in one box, the player answers in another.
+           </li>
+<li>
+            Story beats that open a door or give an item when the conversation ends.
+           </li>
+</ul>
+</section>
+<section class="guidance-panel example">
+<h4>
+           Example chain
+          </h4>
+<div aria-label="Example logic chain" class="logic-chain">
+<span class="chain-node">
+            Button (Just Pressed)
+           </span>
+<span aria-hidden="true" class="chain-arrow">
+            →
+           </span>
+<span class="chain-node">
+            Gate
+           </span>
+<span aria-hidden="true" class="chain-arrow">
+            →
+           </span>
+<span class="chain-node">
+            Dialog
+           </span>
+</div>
+</section>
+</div>
+<div class="guidance-notes">
+<div class="mini-callout caution">
+<strong>
+           Common mistake
+          </strong>
+          Using a trigger that stays on (Pressed, Always): the action runs every frame and races through the lines. Use Just Pressed.
+         </div>
+<div class="mini-callout caution">
+<strong>
+           Common mistake
+          </strong>
+          The Box name doesn't match the dialog box's name in the Scene dock. The Output panel says it could not find a dialog box with that name.
+         </div>
+<div class="mini-callout tip">
+<strong>
+           Tip
+          </strong>
+          To start the conversation from the game world, send a signal from the NPC (Signal Send) and catch it here with Signal Receive in the same Gate as the Next button.
+         </div>
+<div class="mini-callout tip">
+<strong>
+           Tip
+          </strong>
+          Turn off Restart At End for a conversation that should only happen once, or use Set True At End and check that variable.
+         </div>
+</div>
+<section class="related-bricks">
+<h4>
+          Related bricks
+         </h4>
+<div class="related-link-list">
+<a href="sensors-ui.html#button-ui">
+           Button
+          </a>
+<a href="sensors-ui.html#input-map-ui">
+           Input
+          </a>
+<a href="sensors-ui.html#signal-ui">
+           Signal Receive
+          </a>
+<a href="actuators-ui.html#visibility-ui">
+           Visibility
+          </a>
+</div>
+</section>
+</details>
+<figure class="screenshot compact">
+<div class="screenshot-image">
+<img alt="Dialog action brick in the Logic Bricks editor" decoding="async" loading="lazy" src="assets/images/screenshots/bricks/dialogactuator-ui.png"/>
+</div>
+<figcaption>
+<strong class="screenshot-caption-title">
+          Dialog
+         </strong>
+<span>
+
          </span>
 </figcaption>
 </figure>
@@ -1779,6 +3066,423 @@
 </figcaption>
 </figure>
 </section>
+<section class="brick actuator" data-compatibility="3d 2d ui" data-search="Inventory Adds, removes or moves items in an inventory, or shows it in a grid of slots. items pickup backpack hotbar stack slots grid drag drop Actions" id="inventory-ui">
+<div class="brick-heading">
+<span class="badge">
+         action • ui
+        </span>
+<h2>
+         Inventory
+        </h2>
+<div class="brick-xp-meta">
+<span class="compatibility-badge compatibility-3d" title="Available for 3D nodes">
+          3D
+         </span>
+<span class="compatibility-badge compatibility-2d" title="Available for 2D nodes">
+          2D
+         </span>
+<span class="compatibility-badge compatibility-ui" title="Available for UI nodes">
+          UI
+         </span>
+</div>
+</div>
+<p>
+        Adds, removes or moves items in an inventory, or shows it in a grid of slots.
+       </p>
+<h3>
+        What each action does
+       </h3>
+<ul class="brick-description-list">
+<li><b>Add Item:</b> puts <b>Amount</b> of <b>Item</b> into the inventory. It first tops up stacks of the same item, then fills empty slots. If there isn't room for all of them, it adds what fits.</li>
+<li><b>Remove Item:</b> takes <b>Amount</b> of <b>Item</b> out, starting from the last slots. If there are fewer, it takes what there is.</li>
+<li><b>Show In Grid:</b> keeps a grid of slot buttons showing the inventory and lets the player drag items around. Run it with an <b>Always</b> trigger.</li>
+<li><b>Use Clicked Slot:</b> takes <b>Amount</b> from the slot the player last clicked in the grid, and can store the item's name in a String variable. Pair it with an Inventory trigger set to <b>Slot Clicked</b>.</li>
+<li><b>Move Slot:</b> moves slot <b>From Slot</b> onto <b>To Slot</b> (slot 1 is the first). Different items swap places; the same item stacks.</li>
+<li><b>Clear:</b> empties every slot. The inventory keeps its size.</li>
+</ul>
+<div class="callout note how-to">
+<strong>How to use it</strong>
+<ol class="chapter-steps">
+<li><span><b>Make the inventory variable.</b> In the Logic Bricks side panel open the <b>Globals</b> tab and press <b>+ Add Global Variable</b>. Name it <code>inventory</code> and set <b>Type</b> to <b>Array</b>. Leave it empty: the bricks fill it. A global variable lets the player, the pickups and the inventory screen all share one inventory. (A local Array variable from the Variables tab also works when only one node uses it.)</span></li>
+<li><span><b>Let each node use it.</b> On every node whose bricks touch the inventory (the player, each pickup, the inventory screen), select the node, open the <b>Globals</b> tab and tick <b>Use in this script</b> on <code>inventory</code>. If you skip this, the brick shows the warning <i>This node has no variable named 'inventory'</i>.</span></li>
+<li><span><b>Add your items once.</b> Add an Inventory action (<b>Right-click → Actions → Inventory</b>). Under <b>Items (shared by every Inventory brick)</b> press <b>+</b> for each kind of item. Type its name (for example <code>Coin</code>), click the square to choose its picture (or drag a PNG onto it from the FileSystem dock), set <b>Stack</b> (how many fit in one slot; 1 = never stacks, like swords and keys) and an optional description. The first item creates <code>res://item_list.tres</code>; every Inventory action and trigger in the project uses that same list, so you only add each item once.</span></li>
+<li><span><b>Choose what the action does</b> in <b>Action</b>. The brick only shows the fields that action needs (see <i>What each action does</i> above).</span></li>
+<li><span><b>Connect a trigger.</b> Actions that change the inventory (Add Item, Remove Item, Move Slot, Clear) should run once, so use a one-time trigger such as Button (Just Pressed) or Input (Just Pressed). Show In Grid must run every frame, so use <b>Always</b>.</span></li>
+<li><span><b>Press Apply Code</b>, then run the scene.</span></li>
+</ol>
+</div>
+<div class="callout tip how-to">
+<strong>Showing the inventory on screen</strong>
+<ol class="chapter-steps">
+<li><span><b>Make the grid.</b> The quickest way is UI Builder's <b>Inventory</b> template: its <code>ItemGrid</code> (6 × 4 = 24 slots) works as-is. To build your own, add a <code>GridContainer</code> named <code>ItemGrid</code> with one <code>Button</code> per slot. Optional: give each slot a <code>Label</code> child named <code>Count</code> to show stack sizes, and a <code>TextureRect</code> child named <code>Icon</code> if the picture should sit inside a frame (otherwise the picture is drawn on the Button).</span></li>
+<li><span><b>Add the display chain.</b> Select the inventory screen (the grid itself, or the window around it) and add <b>Always</b> trigger → Gate → <b>Inventory</b> (Show In Grid). Set <b>Grid Node Name</b> to <code>ItemGrid</code> (type it, or Ctrl-drag the grid from the Scene dock onto the field). Use <code>self</code> when the chain is on the grid itself.</span></li>
+<li><span><b>Match the size.</b> Set <b>Slots</b> on your Add Item actions to the number of slots in the grid (24 for the UI Builder template). The grid shows one slot per slot node, and makes the inventory at least that big.</span></li>
+<li><span><b>Play.</b> Each slot shows the item's picture and, for stacks, the count. Hovering a slot shows the item's name and description. Players can <b>drag</b> items between slots: the same item stacks, different items swap. Dragging from one grid to another (for example a chest's grid and the player's grid, each showing its own Array variable) moves items between inventories.</span></li>
+</ol>
+</div>
+<div class="callout tip">
+<strong>Using an item when it's clicked</strong>
+<p>Show the inventory with Show In Grid (above). Then add a second chain: an <b>Inventory trigger</b> set to <b>Slot Clicked</b> with <b>Item</b> <code>Potion</code> → Gate → this action set to <b>Use Clicked Slot</b> (Amount 1), plus whatever the item does, for example a <b>Modify Variable</b> action that adds 20 to <code>health</code>. Leave the trigger's Item empty to react to any slot.</p>
+</div>
+<div class="meta-grid">
+<div>
+<strong>
+          Menu
+         </strong>
+<span>
+          Right-click → Actions
+         </span>
+</div>
+</div>
+<h3>
+        Options
+       </h3>
+<table class="option-table">
+<thead>
+<tr>
+<th>
+           Property
+          </th>
+<th>
+           Details
+          </th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>
+<code>
+            inventory_variable
+           </code>
+</td>
+<td>
+           Inventory Variable
+           <br/>
+<small>
+            Default:
+            <code>
+             inventory
+            </code>
+           </small>
+           <br/>
+<small>
+            The Array variable that holds the inventory. Make it a global variable so pickups, the player and the UI all share one inventory.
+           </small>
+</td>
+</tr>
+<tr>
+<td>
+<code>
+            action
+           </code>
+</td>
+<td>
+           Action
+           <br/>
+<small>
+            Choices: Add Item, Remove Item, Show In Grid, Use Clicked Slot, Move Slot, Clear
+           </small>
+           <br/>
+<small>
+            Default:
+            <code>
+             Add Item
+            </code>
+           </small>
+           <br/>
+<small>
+            What to do to the inventory.
+           </small>
+</td>
+</tr>
+<tr>
+<td>
+<code>
+            item
+           </code>
+</td>
+<td>
+           Item
+           <br/>
+<small>
+            Add Item and Remove Item. The item's name as written in the item list, for example Coin (capital letters don't matter). Pick it from the ▾ list.
+           </small>
+</td>
+</tr>
+<tr>
+<td>
+<code>
+            amount
+           </code>
+</td>
+<td>
+           Amount
+           <br/>
+<small>
+            Default:
+            <code>
+             1
+            </code>
+           </small>
+           <br/>
+<small>
+            Add Item, Remove Item and Use Clicked Slot. How many. A number or a variable.
+           </small>
+</td>
+</tr>
+<tr>
+<td>
+<code>
+            slots
+           </code>
+</td>
+<td>
+           Slots
+           <br/>
+<small>
+            Default:
+            <code>
+             20
+            </code>
+           </small>
+           <br/>
+<small>
+            Add Item. How many slots the inventory has. Use the number of slots in your grid; a bigger grid makes the inventory bigger.
+           </small>
+</td>
+</tr>
+<tr>
+<td>
+<code>
+            from_slot
+           </code>
+</td>
+<td>
+           From Slot
+           <br/>
+<small>
+            Default:
+            <code>
+             1
+            </code>
+           </small>
+           <br/>
+<small>
+            Move Slot. The slot to move from. 1 is the first slot.
+           </small>
+</td>
+</tr>
+<tr>
+<td>
+<code>
+            to_slot
+           </code>
+</td>
+<td>
+           To Slot
+           <br/>
+<small>
+            Default:
+            <code>
+             2
+            </code>
+           </small>
+           <br/>
+<small>
+            Move Slot. The slot to move to. Different items swap; the same item stacks.
+           </small>
+</td>
+</tr>
+<tr>
+<td>
+<code>
+            grid_node_name
+           </code>
+</td>
+<td>
+           Grid Node Name
+           <br/>
+<small>
+            Default:
+            <code>
+             ItemGrid
+            </code>
+           </small>
+           <br/>
+<small>
+            Show In Grid and Use Clicked Slot. The grid of slots, for example UI Builder's ItemGrid. Use <code>self</code> when these bricks are on the grid. Type its name, or Ctrl-drag the grid here from the Scene dock.
+           </small>
+</td>
+</tr>
+<tr>
+<td>
+<code>
+            store_used_item
+           </code>
+</td>
+<td>
+           Store Used Item
+           <br/>
+<small>
+            Use Clicked Slot. Optional String variable that gets the name of the item that was used.
+           </small>
+</td>
+</tr>
+<tr class="option-group">
+<td colspan="2">
+<strong>Items (shared by every Inventory brick)</strong>
+</td>
+</tr>
+<tr>
+<td>
+<code>
+            item_list
+           </code>
+</td>
+<td>
+           Item List
+           <br/>
+<small>
+            Default:
+            <code>
+             res://item_list.tres
+            </code>
+           </small>
+           <br/>
+<small>
+            The file that holds every item. It's made for you when you add the first item. To use another list, pick it with … or drag it here from the FileSystem dock.
+           </small>
+</td>
+</tr>
+<tr>
+<td>
+<code>
+            items
+           </code>
+</td>
+<td>
+           Items
+           <br/>
+<small>
+            Press + to add an item: Name, picture (click the square, drag a PNG onto it, right-click to remove), Stack (how many fit in one slot) and a Description shown when the mouse rests on the item.
+           </small>
+</td>
+</tr>
+</tbody>
+</table>
+<details class="brick-guidance collapsible-guidance" open="">
+<summary>
+         Using this brick
+        </summary>
+<div class="guidance-columns">
+<section class="guidance-panel uses">
+<h4>
+           Typical uses
+          </h4>
+<ul>
+<li>
+            A shop button: Button (Just Pressed) on BuyPotionButton adds a Potion (and Remove Item takes the coins).
+           </li>
+<li>
+            An inventory screen or hotbar that shows the items, with drag-and-drop between slots.
+           </li>
+<li>
+            Using an item (drink a potion, eat food) when the player clicks it in the grid.
+           </li>
+<li>
+            Paying for things: Remove Item takes the coins, Add Item gives what was bought.
+           </li>
+<li>
+            Giving the player a starting kit with a one-time trigger such as Delay.
+           </li>
+</ul>
+</section>
+<section class="guidance-panel example">
+<h4>
+           Example chain
+          </h4>
+<div aria-label="Example logic chain" class="logic-chain">
+<span class="chain-node">
+            Button
+           </span>
+<span aria-hidden="true" class="chain-arrow">
+            →
+           </span>
+<span class="chain-node">
+            Gate
+           </span>
+<span aria-hidden="true" class="chain-arrow">
+            →
+           </span>
+<span class="chain-node">
+            Inventory (Add Item)
+           </span>
+</div>
+</section>
+</div>
+<div class="guidance-notes">
+<div class="mini-callout caution">
+<strong>
+           Common mistake
+          </strong>
+          Connecting Show In Grid to a one-time trigger. The grid only updates while the action runs, so use an Always trigger.
+         </div>
+<div class="mini-callout caution">
+<strong>
+           Common mistake
+          </strong>
+          Using Pressed instead of Just Pressed for Add Item: it adds items every frame the key is held.
+         </div>
+<div class="mini-callout tip">
+<strong>
+           Tip
+          </strong>
+          Item names must match the item list. If a name isn't in the list, the item is still added but has no picture, and the Output panel says so.
+         </div>
+<div class="mini-callout tip">
+<strong>
+           Tip
+          </strong>
+          Use an Inventory trigger (Has Item, Has Room For, Is Full) to check the inventory before you change it.
+         </div>
+</div>
+<section class="related-bricks">
+<h4>
+          Related bricks
+         </h4>
+<div class="related-link-list">
+<a href="sensors-ui.html#inventory-ui">
+           Inventory trigger
+          </a>
+<a href="sensors-ui.html#button-ui">
+           Button trigger
+          </a>
+<a href="actuators-ui.html#text-ui">
+           Text
+          </a>
+<a href="actuators-ui.html#modify-variable-ui">
+           Modify Variable
+          </a>
+<a href="actuators-ui.html#visibility-ui">
+           Visibility
+          </a>
+</div>
+</section>
+</details>
+<figure class="screenshot compact">
+<div class="screenshot-image">
+<img alt="Inventory action brick in the Logic Bricks editor" decoding="async" loading="lazy" src="assets/images/screenshots/bricks/inventoryactuator-ui.png"/>
+</div>
+<figcaption>
+<strong class="screenshot-caption-title">
+          Inventory
+         </strong>
+<span>
+
+         </span>
+</figcaption>
+</figure>
+</section>
 <section class="brick actuator" data-compatibility="3d 2d ui" data-search="Modify Variable Modifies a variable's value. Works with local and global variables. Automatically uses GlobalVars if not found locally. Actions" id="modify-variable-ui">
 <div class="brick-heading">
 <span class="badge">
@@ -1960,7 +3664,7 @@ Use a Compare Variable trigger set to <b>Does Not Contain</b> before a Modify Va
             Add score, subtract health or toggle a flag.
            </li>
 <li>
-            Add and remove inventory items in an Array variable.
+            Add and remove items in a simple Array variable. For an inventory with stacks, pictures and a slot grid, use the <a href="#inventory-ui">Inventory action</a>.
            </li>
 </ul>
 </section>
@@ -2200,6 +3904,20 @@ Use a Compare Variable trigger set to <b>Does Not Contain</b> before a Modify Va
 <tr>
 <td>
 <code>
+sound_name
+</code>
+</td>
+<td>
+Sound Name
+<br/>
+<small>
+Give the music a name (for example Music) so an Audio FX brick can add effects to it,<br/>like muffling the music in a pause menu. Applies to all tracks. Leave empty for no effects.
+</small>
+</td>
+</tr>
+<tr>
+<td>
+<code>
             persist
            </code>
 </td>
@@ -2393,6 +4111,9 @@ Use a Compare Variable trigger set to <b>Does Not Contain</b> before a Modify Va
           Related bricks
          </h4>
 <div class="related-link-list">
+<a href="actuators-ui.html#audio-fx-ui">
+Audio FX
+</a>
 <a href="actuators-ui.html#2d-audio-ui">
            2D Audio
           </a>
@@ -2419,13 +4140,13 @@ Use a Compare Variable trigger set to <b>Does Not Contain</b> before a Modify Va
 </figcaption>
 </figure>
 </section>
-<section class="brick actuator" data-compatibility="3d 2d ui" data-search="Node Properties Sets an Inspector property on Self or another node. The Property list updates to match the selected Target Node. Actions" id="property-ui">
+<section class="brick actuator" data-compatibility="3d 2d ui" data-search="Inspector Properties Sets an Inspector property on Self or another node. The Property list updates to match the selected Target Node. Actions" id="property-ui">
 <div class="brick-heading">
 <span class="badge">
          action • ui
         </span>
 <h2>
-         Node Properties
+         Inspector Properties
         </h2>
 <div class="brick-xp-meta">
 <span class="compatibility-badge compatibility-3d" title="Available for 3D nodes">
@@ -2558,7 +4279,7 @@ Use a Compare Variable trigger set to <b>Does Not Contain</b> before a Modify Va
             →
            </span>
 <span class="chain-node">
-            Node Properties
+            Inspector Properties
            </span>
 </div>
 </section>
@@ -2599,11 +4320,11 @@ Use a Compare Variable trigger set to <b>Does Not Contain</b> before a Modify Va
 </details>
 <figure class="screenshot compact">
 <div class="screenshot-image">
-<img alt="Node Properties brick in the Logic Bricks editor" decoding="async" loading="lazy" src="assets/images/screenshots/bricks/propertyactuator-ui.png"/>
+<img alt="Inspector Properties brick in the Logic Bricks editor" decoding="async" loading="lazy" src="assets/images/screenshots/bricks/propertyactuator-ui.png"/>
 </div>
 <figcaption>
 <strong class="screenshot-caption-title">
-          Node Properties
+          Inspector Properties
          </strong>
 <span>
           
@@ -2611,6 +4332,222 @@ Use a Compare Variable trigger set to <b>Does Not Contain</b> before a Modify Va
 </figcaption>
 </figure>
 </section>
+<section class="brick actuator" data-compatibility="3d 2d ui" data-search="Remember Marks this object, or a named flag, as done. It stays done when the player leaves the scene and comes back, and Save / Load (Global Variables scope) saves it. Actions" id="remember-ui">
+<div class="brick-heading">
+<span class="badge">
+ action • ui
+</span>
+<h2>
+ Remember
+</h2>
+<div class="brick-xp-meta">
+<span class="compatibility-badge compatibility-3d" title="Available for 3D nodes">
+ 3D
+</span>
+<span class="compatibility-badge compatibility-2d" title="Available for 2D nodes">
+ 2D
+</span>
+<span class="compatibility-badge compatibility-ui" title="Available for UI nodes">
+ UI
+</span>
+</div>
+</div>
+<p>
+ Marks this object, or a named flag, as done. It stays done when the player leaves the scene and comes back, and Save / Load (Global Variables scope) saves it.
+</p>
+<div class="callout tip"><strong>Remember and Remembered work as a pair</strong>
+<p>One chain does the thing and remembers it. A second chain uses the <a href="sensors-ui.html#remembered-ui">Remembered</a> trigger to show the result. Because Remembered also fires when the scene loads, the second chain is what makes a chest <em>start</em> open when the player comes back.</p>
+<pre><code>Interact      → Gate → Remember (This Object)
+Remembered    → Gate → Visibility (hide Lid) + Visibility (show Treasure)</code></pre>
+<p><b>This Object</b> is remembered by its scene and its place in that scene, so every chest gets its own memory without naming anything. <b>Named Flag</b> is a name any object in any scene can check, such as <code>boss_defeated</code> (the boss remembers it; a door in another level opens when it is set).</p></div>
+<div class="meta-grid">
+<div>
+<strong>
+ Menu
+</strong>
+<span>
+ Right-click → Actions
+</span>
+</div>
+</div>
+<h3>
+ Options
+</h3>
+<table class="option-table">
+<thead>
+<tr>
+<th>
+ Property
+</th>
+<th>
+ Details
+</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>
+<code>
+ action
+</code>
+</td>
+<td>
+ Action
+ <br/>
+ <small>
+ Choices: Remember, Forget, Forget Everything
+</small>
+ <br/>
+ <small>
+ Default:
+ <code>
+  Remember
+ </code>
+</small>
+ <br/>
+ <small>
+ Remember: mark it as done.<br/>Forget: unmark it.<br/>Forget Everything: unmark every object and flag (for a New Game button).
+</small>
+</td>
+</tr>
+<tr>
+<td>
+<code>
+ what
+</code>
+</td>
+<td>
+ What
+ <br/>
+ <small>
+ Choices: This Object, Named Flag
+</small>
+ <br/>
+ <small>
+ Default:
+ <code>
+  This Object
+ </code>
+</small>
+ <br/>
+ <small>
+ Shown when Action is Remember or Forget.
+</small>
+ <br/>
+ <small>
+ This Object: only this object, in this scene (a chest, a key, a cracked wall).<br/>Named Flag: a name any object in any scene can check, such as boss_defeated.<br/>Objects spawned while the game runs should use a Named Flag.
+</small>
+</td>
+</tr>
+<tr>
+<td>
+<code>
+ flag_name
+</code>
+</td>
+<td>
+ Flag Name
+ <br/>
+ <small>
+ Shown when Action is Remember or Forget and What is Named Flag.
+</small>
+ <br/>
+ <small>
+ The flag's name. Use the same name in the Remembered trigger.
+</small>
+</td>
+</tr>
+</tbody>
+</table>
+<details class="brick-guidance collapsible-guidance" open="">
+<summary>
+ Using this brick
+</summary>
+<div class="guidance-columns">
+<section class="guidance-panel uses">
+<h4>
+ Typical uses
+</h4>
+<ul>
+<li>
+ Opened chests, collected keys and heart pieces that stay collected.
+</li>
+<li>
+ A boss that stays defeated, and a door elsewhere that opens because of it (Named Flag).
+</li>
+<li>
+ A New Game button that clears everything (Forget Everything).
+</li>
+</ul>
+</section>
+<section class="guidance-panel example">
+<h4>
+ Example chain
+</h4>
+<div aria-label="Example logic chain" class="logic-chain">
+<span class="chain-node">
+ Interact
+</span>
+<span aria-hidden="true" class="chain-arrow">
+ →
+</span>
+<span class="chain-node">
+ Gate
+</span>
+<span aria-hidden="true" class="chain-arrow">
+ →
+</span>
+<span class="chain-node">
+ Remember
+</span>
+</div>
+</section>
+</div>
+<div class="guidance-notes">
+<div class="mini-callout tip">
+<strong>
+ Tip
+</strong>
+ Let Remember only mark the object, and put the visible result on a Remembered chain. Then the result also appears when the scene loads again.
+</div>
+<div class="mini-callout caution">
+<strong>
+ Common mistake
+</strong>
+ Using This Object on something spawned while the game runs. It gets a new name each time, so use a Named Flag instead.
+</div>
+</div>
+<section class="related-bricks">
+<h4>
+ Related bricks
+</h4>
+<div class="related-link-list">
+<a href="actuators-3d.html#scene-3d">
+ Scene
+</a>
+<a href="actuators-3d.html#save-load-3d">
+ Save / Load
+</a>
+<a href="sensors-ui.html#remembered-ui">
+ Remembered
+</a>
+</div>
+</section>
+</details>
+<figure class="screenshot compact">
+<div class="screenshot-image">
+<img alt="Remember brick in the Logic Bricks editor" decoding="async" loading="lazy" src="assets/images/screenshots/bricks/rememberactuator-ui.png"/>
+</div>
+<figcaption>
+<strong class="screenshot-caption-title">
+ Remember
+</strong>
+<span>
+</span>
+</figcaption>
+</figure>
+</section>
+
 <section class="brick actuator" data-compatibility="ui" data-search="Popup Controls a Popup, PopupPanel, AcceptDialog, Window, or visible Control. Actions" id="popup-ui">
 <div class="brick-heading">
 <span class="badge">
@@ -3606,7 +5543,7 @@ Use a Compare Variable trigger set to <b>Does Not Contain</b> before a Modify Va
 </figcaption>
 </figure>
 </section>
-<section class="brick actuator" data-compatibility="3d 2d ui" data-search="Signal Send Sends a named signal to other nodes. Receiving nodes need a Signal Receive Trigger with a matching Signal name. Actions" id="signal-ui">
+<section class="brick actuator" data-compatibility="3d 2d ui" data-search="Signal Send Sends a named signal, with an optional value, to other nodes. Receiving nodes need a Signal Receive Trigger with a matching Signal name. Actions" id="signal-ui">
 <div class="brick-heading">
 <span class="badge">
          action • ui
@@ -3627,8 +5564,18 @@ Use a Compare Variable trigger set to <b>Does Not Contain</b> before a Modify Va
 </div>
 </div>
 <p>
-        Sends a named signal to other nodes. Receiving nodes need a Signal Receive Trigger with a matching Signal name.
-       </p>
+ Sends a named signal, with an optional value, to other nodes. Receiving nodes need a Signal Receive Trigger with a matching Signal name.
+</p>
+<div class="callout tip" data-version="3.11"><strong>Send To and Value</strong>
+<ul>
+<li><b>Everyone</b>, a <b>Group</b>, or one <b>Node Name</b>.</li>
+<li><b>Last Collided Object</b>: whatever this node's Collision trigger last touched, such as the enemy your sword hit. If it touched a child (a hitbox), the nearest parent with a Signal Receive trigger gets the signal.</li>
+<li><b>Lock-On Target</b>: the target picked by this node's Lock-On action.</li>
+<li><b>Reply To Sender</b>: whoever sent this node its last signal.</li>
+</ul>
+<p><b>Value</b> sends a number (<code>2</code>), true/false, a variable's value (type its name, such as <code>damage</code>), or <code>"text in quotes"</code>. The receiver stores it with Signal Receive → Store Value In.</p>
+<pre><code>Sword:  Collision (enemies) → Gate → Signal Send (hit, Last Collided Object, value: damage)
+Enemy:  Signal Receive (hit, Store Value In: damage_taken) → Gate → Modify Variable (health, Adjust By -damage_taken)</code></pre></div>
 <div class="meta-grid">
 <div>
 <strong>
@@ -3646,26 +5593,101 @@ Use a Compare Variable trigger set to <b>Does Not Contain</b> before a Modify Va
 <thead>
 <tr>
 <th>
-           Property
-          </th>
+ Property
+</th>
 <th>
-           Details
-          </th>
+ Details
+</th>
 </tr>
 </thead>
 <tbody>
 <tr>
 <td>
 <code>
-            signal_name
-           </code>
+ signal_name
+</code>
 </td>
 <td>
-           Signal Name
-           <br/>
-<small>
-            Signal name (must match the Signal Receive Trigger's Signal Name).
-           </small>
+ Signal Name
+ <br/>
+ <small>
+ Signal name (must match the Signal Receive Trigger's Signal Name).
+</small>
+</td>
+</tr>
+<tr>
+<td>
+<code>
+ send_to
+</code>
+</td>
+<td>
+ Send To
+ <br/>
+ <small>
+ Choices: Everyone, Group, Node Name, Last Collided Object, Lock-On Target, Reply To Sender
+</small>
+ <br/>
+ <small>
+ Default:
+ <code>
+  Everyone
+ </code>
+</small>
+ <br/>
+ <small>
+ Everyone: every node with a Signal Receive trigger.<br/>Group: every node in a group.<br/>Node Name: one node, found by name.<br/>Last Collided Object: whatever this node's Collision trigger last touched (the enemy your sword hit). If it touched a child such as a hitbox, the signal goes to the nearest parent with a Signal Receive trigger.<br/>Lock-On Target: the target picked by this node's Lock-On action.<br/>Reply To Sender: whoever sent this node the last signal it received.
+</small>
+</td>
+</tr>
+<tr>
+<td>
+<code>
+ target_group
+</code>
+</td>
+<td>
+ Target Group
+ <br/>
+ <small>
+ Shown when Send To is Group.
+</small>
+ <br/>
+ <small>
+ Group that receives the signal.
+</small>
+</td>
+</tr>
+<tr>
+<td>
+<code>
+ target_name
+</code>
+</td>
+<td>
+ Target Name
+ <br/>
+ <small>
+ Shown when Send To is Node Name.
+</small>
+ <br/>
+ <small>
+ Name of the node that receives the signal.
+</small>
+</td>
+</tr>
+<tr>
+<td>
+<code>
+ value
+</code>
+</td>
+<td>
+ Value
+ <br/>
+ <small>
+ Optional value sent with the signal. The receiver can store it with Store Value In.<br/>A number (2), true/false, a variable name (damage) to send that variable's value, or "text in quotes".
+</small>
 </td>
 </tr>
 </tbody>
@@ -3681,11 +5703,11 @@ Use a Compare Variable trigger set to <b>Does Not Contain</b> before a Modify Va
           </h4>
 <ul>
 <li>
-            Tell other objects that something happened, such as door_open or player_died.
-           </li>
+ Tell other objects that something happened, such as door_open or player_died.
+</li>
 <li>
-            Connect switches, doors and enemies without direct references.
-           </li>
+ Damage only the enemy that was hit, with the amount as the value.
+</li>
 </ul>
 </section>
 <section class="guidance-panel example">
@@ -3722,8 +5744,8 @@ Use a Compare Variable trigger set to <b>Does Not Contain</b> before a Modify Va
 <strong>
            Common mistake
           </strong>
-          Sending a signal every frame, which floods receivers.
-         </div>
+ Sending a signal every frame, which floods receivers. Use Entered collisions or Just Pressed input.
+</div>
 </div>
 <section class="related-bricks">
 <h4>
@@ -3743,7 +5765,7 @@ Use a Compare Variable trigger set to <b>Does Not Contain</b> before a Modify Va
            State
           </a>
 <a href="actuators-ui.html#property-ui">
-           Node Properties
+           Inspector Properties
           </a>
 </div>
 </section>
@@ -4102,7 +6124,7 @@ Use a Compare Variable trigger set to <b>Does Not Contain</b> before a Modify Va
            Signal Send
           </a>
 <a href="actuators-ui.html#property-ui">
-           Node Properties
+           Inspector Properties
           </a>
 </div>
 </section>
@@ -4608,6 +6630,237 @@ Use a Compare Variable trigger set to <b>Does Not Contain</b> before a Modify Va
 </figcaption>
 </figure>
 </section>
+<section class="brick actuator" data-compatibility="3d 2d ui" data-search="Timer countdown stopwatch lap time clock 3 2 1 go speedrun fuse Game" id="timer-ui">
+<div class="brick-heading">
+<span class="badge">
+ action • ui
+</span>
+<h2>
+ Timer
+</h2>
+<div class="brick-xp-meta">
+<span class="compatibility-badge compatibility-3d" title="Available for 3D nodes">
+ 3D
+</span>
+<span class="compatibility-badge compatibility-2d" title="Available for 2D nodes">
+ 2D
+</span>
+<span class="compatibility-badge compatibility-ui" title="Available for UI nodes">
+ UI
+</span>
+</div>
+</div>
+<p>
+ Starts, pauses or stops a named countdown or stopwatch, adds time, or records laps. The timer keeps counting after this action runs once, and the stored variables keep updating, so a HUD can show it.
+</p>
+<div class="callout tip"><strong>A 3, 2, 1, GO countdown</strong>
+<p><code>Delay (0) → Timer (Start Countdown 3)</code> starts it once when the scene loads. <code>Timer trigger (Each Second, store in count) → Text</code> shows 3, 2, 1, and <code>Timer trigger (Finished) → Modify Variable (can_move = true)</code> lets the players go.</p></div>
+<div class="meta-grid">
+<div>
+<strong>
+ Menu
+</strong>
+<span>
+ Right-click → Actions
+</span>
+</div>
+</div>
+<h3>
+ Options
+</h3>
+<table class="option-table">
+<thead>
+<tr>
+<th>
+ Property
+</th>
+<th>
+ Details
+</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>
+<code>
+ timer_name
+</code>
+</td>
+<td>
+ Timer Name
+ <br/>
+ <small>
+ Default:
+ <code>
+  timer
+ </code>
+</small>
+ <br/>
+ <small>
+ Name of the timer, so a node can have several (e.g. start, level, fuse). The Timer trigger uses the same name.
+</small>
+</td>
+</tr>
+<tr>
+<td>
+<code>
+ action
+</code>
+</td>
+<td>
+ Action
+ <br/>
+ <small>
+ Choices: Start Countdown, Start Stopwatch, Pause, Resume, Stop, Add Time, Lap
+</small>
+ <br/>
+ <small>
+ Default:
+ <code>
+  Start Countdown
+ </code>
+</small>
+ <br/>
+ <small>
+ Start Countdown: count down from Seconds to 0.<br/>Start Stopwatch: count up from 0.<br/>Pause / Resume: stop and continue counting.<br/>Stop: stop and go back to 0.<br/>Add Time: add Seconds (negative takes time away): bonus time, penalties.<br/>Lap: (stopwatch) finish a lap: keeps the lap time and the best lap.
+</small>
+</td>
+</tr>
+<tr>
+<td>
+<code>
+ seconds
+</code>
+</td>
+<td>
+ Seconds
+ <br/>
+ <small>
+ Shown when Action is Start Countdown or Add Time.
+</small>
+ <br/>
+ <small>
+ Default:
+ <code>
+  3.0
+ </code>
+</small>
+ <br/>
+ <small>
+ Seconds to count down from, or to add. A number or a variable.
+</small>
+</td>
+</tr>
+<tr>
+<td>
+<code>
+ store_time_in
+</code>
+</td>
+<td>
+ Store Time In
+ <br/>
+ <small>
+ Optional float variable: the time in seconds, kept up to date every frame. Show it with Text (Format: Time).
+</small>
+</td>
+</tr>
+<tr>
+<td>
+<code>
+ store_whole_seconds_in
+</code>
+</td>
+<td>
+ Store Whole Seconds In
+ <br/>
+ <small>
+ Optional int variable: whole seconds (a countdown shows 3, 2, 1; a stopwatch 0, 1, 2), kept up to date.
+</small>
+</td>
+</tr>
+<tr>
+<td>
+<code>
+ store_best_lap_in
+</code>
+</td>
+<td>
+ Store Best Lap In
+ <br/>
+ <small>
+ Shown when Action is Start Stopwatch or Lap or Pause or Resume or Stop.
+</small>
+ <br/>
+ <small>
+ Optional float variable: the best lap (-1 before the first Lap).
+</small>
+</td>
+</tr>
+
+</tbody>
+</table>
+<details class="brick-guidance collapsible-guidance" open="">
+<summary>
+ Using this brick
+</summary>
+<div class="guidance-columns">
+<section class="guidance-panel uses">
+<h4>
+ Typical uses
+</h4>
+<ul>
+<li>
+ A countdown before a race or a level.
+</li>
+<li>
+ A level timer or speedrun clock (Start Stopwatch, Lap).
+</li>
+<li>
+ A bomb fuse, or bonus time from a pickup (Add Time).
+</li>
+</ul>
+</section>
+<section class="guidance-panel example">
+<h4>
+ Example chain
+</h4>
+<div aria-label="Example logic chain" class="logic-chain">
+<span class="chain-node">Delay</span>
+<span aria-hidden="true" class="chain-arrow">→</span>
+<span class="chain-node">Gate</span>
+<span aria-hidden="true" class="chain-arrow">→</span>
+<span class="chain-node">Timer</span>
+</div>
+</section>
+</div>
+<div class="guidance-notes">
+<div class="mini-callout tip">
+<strong>
+ Tip
+</strong>
+ Give each timer its own name (start, level, fuse) so one node can run several.
+</div>
+<div class="mini-callout caution">
+<strong>
+ Common mistake
+</strong>
+ Starting the countdown from a trigger that stays active. It restarts every frame and never finishes.
+</div>
+</div>
+<section class="related-bricks">
+<h4>
+ Related bricks
+</h4>
+<div class="related-link-list">
+<a href="actuators-ui.html#modify-variable-ui">
+ Modify Variable
+</a>
+</div>
+</section>
+</details>
+</section>
+
 <section class="brick actuator" data-compatibility="ui" data-search="Tween Animates any property on self or on a node found by name anywhere in the current scene tree. Actions" id="tween-ui">
 <div class="brick-heading">
 <span class="badge">

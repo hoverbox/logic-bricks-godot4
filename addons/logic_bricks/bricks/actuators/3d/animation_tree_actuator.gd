@@ -269,11 +269,7 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 	if anim_tree_name.is_empty():
 		code_lines.append("var %s = _lb_find_first_animation_tree(self)" % anim_tree_var)
 	else:
-		code_lines.append("var %s = find_child(\"%s\", true, false) as AnimationTree" % [anim_tree_var, _gd_string(anim_tree_name)])
-		code_lines.append("if %s == null and get_tree().current_scene:" % anim_tree_var)
-		code_lines.append("\t%s = get_tree().current_scene.find_child(\"%s\", true, false) as AnimationTree" % [anim_tree_var, _gd_string(anim_tree_name)])
-		code_lines.append("if %s == null:" % anim_tree_var)
-		code_lines.append("\t%s = get_tree().root.find_child(\"%s\", true, false) as AnimationTree" % [anim_tree_var, _gd_string(anim_tree_name)])
+		code_lines.append("var %s = _lb_find_target(\"%s\", \"AnimationTree\") as AnimationTree" % [anim_tree_var, _gd_string(anim_tree_name)])
 	code_lines.append("if %s:" % anim_tree_var)
 
 	match mode:

@@ -23,6 +23,7 @@ func _initialize_properties() -> void:
 		"smoothing": 0.1,
 		"camera_relative": false,
 		"camera_name": "",
+		"pause_while_locked_on": true,
 	}
 
 
@@ -89,6 +90,11 @@ func get_property_definitions() -> Array:
 			"node_reference": true,
 			"accepted_node_types": ["Camera3D"]
 		},
+		{
+			"name": "pause_while_locked_on",
+			"type": TYPE_BOOL,
+			"default": true
+		},
 	]
 
 
@@ -101,9 +107,10 @@ func get_tooltip_definitions() -> Dictionary:
 		"left_action": "Input Map action for left input.",
 		"right_action": "Input Map action for right input.",
 		"forward_axis": "Which direction the mesh considers forward. -Z is Godot's default forward direction.",
-		"smoothing": "How smoothly to rotate. 0 = instant, higher = smoother.",
+		"smoothing": "How quickly to turn each frame (0 to 1, measured at 60 FPS so it feels the same at any frame rate).\n0 = instant, small values (0.1) = slow smooth turn, larger values = faster turn.",
 		"camera_relative": "When enabled, the input direction is rotated by the camera yaw, matching camera-relative movement.",
 		"camera_name": "Optional Camera3D node name. If blank, uses the active viewport camera. Named cameras are searched across the current scene.",
+		"pause_while_locked_on": "While this node has a Lock-On target (Lock-On action), don't turn: the Lock-On action keeps the mesh facing the target, so you strafe around it. Turning resumes when the lock ends.",
 	}
 
 
@@ -143,7 +150,9 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 	if typeof(forward_axis) == TYPE_STRING:
 		forward_axis = forward_axis.to_lower().replace(" ", "_")
 
-	# look_at()/atan2 convention points -Z at the target, so offset for mesh forward direction.
+	# Yaw that turns the mesh's forward axis toward a flat direction d.
+	# A Y rotation of a turns -Z into (-sin a, 0, -cos a), so -Z faces d at
+	# atan2(-d.x, -d.z); the other axes are fixed offsets from that.
 	var y_offset = "0.0"
 	match forward_axis:
 		"-z", "-z_(godot_default)":
@@ -151,9 +160,9 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 		"+z":
 			y_offset = "PI"
 		"+x":
-			y_offset = "-PI / 2.0"
-		"-x":
 			y_offset = "PI / 2.0"
+		"-x":
+			y_offset = "-PI / 2.0"
 
 	var label = _unique_label(chain_name)
 	var target_var = "_%s_target_node" % label
@@ -167,12 +176,9 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 	code_lines.append("if _target_name_%s.is_empty():" % label)
 	code_lines.append("\tpush_warning(\"Look At Input: No target node name set\")")
 	code_lines.append("\t%s = null" % target_var)
-	code_lines.append("elif %s == null or %s.name != _target_name_%s:" % [target_var, target_var, label])
-	code_lines.append("\tvar _found_target_%s = find_child(_target_name_%s, true, false)" % [label, label])
-	code_lines.append("\tif _found_target_%s == null and get_tree().current_scene:" % label)
-	code_lines.append("\t\t_found_target_%s = get_tree().current_scene.find_child(_target_name_%s, true, false)" % [label, label])
-	code_lines.append("\tif _found_target_%s == null:" % label)
-	code_lines.append("\t\t_found_target_%s = get_tree().root.find_child(_target_name_%s, true, false)" % [label, label])
+	code_lines.append("else:")
+	code_lines.append("\t%s = null  # cleared first so a failed lookup never keeps a stale target" % target_var)
+	code_lines.append("\tvar _found_target_%s = _lb_find_target(_target_name_%s)" % [label, label])
 	code_lines.append("\tif _found_target_%s is Node3D:" % label)
 	code_lines.append("\t\t%s = _found_target_%s" % [target_var, label])
 	code_lines.append("\telif _found_target_%s:" % label)
@@ -187,16 +193,16 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 	code_lines.append("\t\t_input_dir = _input_dir.normalized()")
 	if camera_relative:
 		if not camera_name.is_empty():
-			code_lines.append("\tvar _look_input_cam = find_child(\"%s\", true, false)" % camera_name.c_escape())
-			code_lines.append("\tif _look_input_cam == null and get_tree().current_scene:")
-			code_lines.append("\t\t_look_input_cam = get_tree().current_scene.find_child(\"%s\", true, false)" % camera_name.c_escape())
-			code_lines.append("\tif _look_input_cam == null:")
-			code_lines.append("\t\t_look_input_cam = get_tree().root.find_child(\"%s\", true, false)" % camera_name.c_escape())
+			code_lines.append("\tvar _look_input_cam = _lb_find_target(\"%s\") as Node3D" % camera_name.c_escape())
 		else:
 			code_lines.append("\tvar _look_input_cam = get_viewport().get_camera_3d()")
 		code_lines.append("\tif _look_input_cam:")
 		code_lines.append("\t\tvar _look_input_cam_basis = Basis(Vector3.UP, _look_input_cam.global_rotation.y)")
 		code_lines.append("\t\t_input_dir = _look_input_cam_basis * _input_dir")
+	if bool(properties.get("pause_while_locked_on", true)):
+		code_lines.append("\t# Paused while locked on: the Lock-On action faces the target instead")
+		code_lines.append("\tif has_meta(\"_lb_lock_target\") and is_instance_valid(get_meta(\"_lb_lock_target\")):")
+		code_lines.append("\t\t_input_dir = Vector3.ZERO")
 	code_lines.append("\tif _input_dir.length_squared() > 0.0001:")
 	var smoothing = _literal_number("smoothing", 0.1)
 	var smoothing_code := _num("smoothing", 0.1, 6)
@@ -204,16 +210,16 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 		# Smoothing is a variable/math: choose smooth or instant rotation at runtime
 		code_lines.append("\t\tvar _look_smoothing = %s" % smoothing_code)
 		code_lines.append("\t\tif _look_smoothing > 0.001:")
-		code_lines.append("\t\t\tvar _target_angle = atan2(_input_dir.x, _input_dir.z) + %s" % y_offset)
-		code_lines.append("\t\t\t%s.global_rotation.y = lerp_angle(%s.global_rotation.y, _target_angle, _look_smoothing)" % [target_var, target_var])
+		code_lines.append("\t\t\tvar _target_angle = atan2(-_input_dir.x, -_input_dir.z) + %s" % y_offset)
+		code_lines.append("\t\t\t%s.global_rotation.y = lerp_angle(%s.global_rotation.y, _target_angle, 1.0 - pow(1.0 - clampf(_look_smoothing, 0.0, 1.0), _delta * 60.0))" % [target_var, target_var])
 		code_lines.append("\t\telse:")
-		code_lines.append("\t\t\t%s.global_rotation.y = atan2(_input_dir.x, _input_dir.z) + %s" % [target_var, y_offset])
+		code_lines.append("\t\t\t%s.global_rotation.y = atan2(-_input_dir.x, -_input_dir.z) + %s" % [target_var, y_offset])
 	elif smoothing > 0.001:
-		code_lines.append("\t\tvar _target_angle = atan2(_input_dir.x, _input_dir.z) + %s" % y_offset)
+		code_lines.append("\t\tvar _target_angle = atan2(-_input_dir.x, -_input_dir.z) + %s" % y_offset)
 		code_lines.append("\t\tvar _current_y = %s.global_rotation.y" % target_var)
-		code_lines.append("\t\t%s.global_rotation.y = lerp_angle(_current_y, _target_angle, %s)" % [target_var, smoothing_code])
+		code_lines.append("\t\t%s.global_rotation.y = lerp_angle(_current_y, _target_angle, 1.0 - pow(1.0 - clampf(%s, 0.0, 1.0), _delta * 60.0))" % [target_var, smoothing_code])
 	else:
-		code_lines.append("\t\t%s.global_rotation.y = atan2(_input_dir.x, _input_dir.z) + %s" % [target_var, y_offset])
+		code_lines.append("\t\t%s.global_rotation.y = atan2(-_input_dir.x, -_input_dir.z) + %s" % [target_var, y_offset])
 
 	return {
 		"actuator_code": "\n".join(code_lines),

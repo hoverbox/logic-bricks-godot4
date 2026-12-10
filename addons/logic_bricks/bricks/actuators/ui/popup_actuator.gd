@@ -38,7 +38,9 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 	var code_lines: Array[String] = ["# Popup Actuator"]
 	code_lines.append("var %s: Node = null" % var_name)
 	_append_target_lookup(code_lines, label, target_node_name, var_name)
-	code_lines.append("if %s:" % var_name)
+	_append_target_finder(member_vars)
+	# Only nodes that can be shown/hidden (CanvasItem: Controls, Node2D; or Window)
+	code_lines.append("if %s is CanvasItem or %s is Window:" % [var_name, var_name])
 	if action == "hide":
 		code_lines.append("\t%s.hide()" % var_name)
 	elif action == "toggle":
@@ -50,6 +52,8 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 		code_lines.append("\t\t%s.show()" % var_name)
 	else:
 		code_lines.append("\t%s.show()" % var_name)
+	code_lines.append("elif %s:" % var_name)
+	code_lines.append("\tpush_warning(\"Popup Actuator: target '\" + str(%s.name) + \"' cannot be shown or hidden (needs a Control, Node2D or Window)\")" % var_name)
 	code_lines.append("else:")
 	code_lines.append("\tpush_warning(\"Popup Actuator: could not find target node\")")
 	return {"actuator_code": "\n".join(code_lines), "member_vars": member_vars}

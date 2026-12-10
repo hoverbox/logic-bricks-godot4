@@ -38,6 +38,7 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 	var code_lines: Array[String] = ["# Focus Actuator"]
 	code_lines.append("var %s: Node = null" % var_name)
 	_append_target_lookup(code_lines, label, target_node_name, var_name)
+	_append_target_finder(member_vars)
 	code_lines.append("if %s is Control:" % var_name)
 	if action == "release_focus":
 		code_lines.append("\t%s.release_focus()" % var_name)

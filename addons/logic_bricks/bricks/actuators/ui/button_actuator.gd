@@ -27,7 +27,7 @@ func get_property_definitions() -> Array:
 	]
 
 func get_tooltip_definitions() -> Dictionary:
-	return {"_description": "Controls a BaseButton such as Button, CheckBox, or TextureButton.", "target_node_name": "Use self or type the Button node name.", "action": "Emit Pressed fires the pressed signal. Press/Release set button_pressed. Toggle flips button_pressed."}
+	return {"_description": "Controls a BaseButton such as Button, CheckBox, or TextureButton.", "target_node_name": "Use self or type the Button node name.", "action": "Emit Pressed fires the pressed signal. On a toggle button, Press/Release turn it on/off and Toggle flips it. On a normal button, Press clicks it once (button_down, pressed, button_up); Release and Toggle need Toggle Mode."}
 
 func generate_code(node: Node, chain_name: String) -> Dictionary:
 	var target_node_name = str(properties.get("target_node_name", "self")).strip_edges()
@@ -38,11 +38,23 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 	var code_lines: Array[String] = ["# Button Actuator"]
 	code_lines.append("var %s: Node = null" % var_name)
 	_append_target_lookup(code_lines, label, target_node_name, var_name)
+	_append_target_finder(member_vars)
 	code_lines.append("if %s is BaseButton:" % var_name)
 	match action:
-		"press": code_lines.append("\t%s.button_pressed = true" % var_name)
-		"release": code_lines.append("\t%s.button_pressed = false" % var_name)
-		"toggle": code_lines.append("\t%s.button_pressed = not %s.button_pressed" % [var_name, var_name])
+		"press", "release", "toggle":
+			var state_expr = {"press": "true", "release": "false", "toggle": "not %s.button_pressed" % var_name}[action]
+			code_lines.append("\tif %s.toggle_mode:" % var_name)
+			code_lines.append("\t\t%s.button_pressed = %s" % [var_name, state_expr])
+			# Godot ignores button_pressed unless Toggle Mode is on.
+			if action == "press":
+				code_lines.append("\telse:  # a normal button: Press clicks it once")
+				code_lines.append("\t\t%s.emit_signal(\"button_down\")" % var_name)
+				code_lines.append("\t\t%s.emit_signal(\"pressed\")" % var_name)
+				code_lines.append("\t\t%s.emit_signal(\"button_up\")" % var_name)
+			else:
+				code_lines.append("\telif not %s.has_meta(\"_lb_btn_toggle_warned\"):" % var_name)
+				code_lines.append("\t\t%s.set_meta(\"_lb_btn_toggle_warned\", true)" % var_name)
+				code_lines.append("\t\tpush_warning(\"Button Actuator: %s needs Toggle Mode on '\" + str(%s.name) + \"'. Use Press or Emit Pressed to click a normal button.\")" % [action.capitalize(), var_name])
 		_: code_lines.append("\t%s.emit_signal(\"pressed\")" % var_name)
 	code_lines.append("elif %s:" % var_name)
 	code_lines.append("\tpush_warning(\"Button Actuator: target is not a BaseButton\")")

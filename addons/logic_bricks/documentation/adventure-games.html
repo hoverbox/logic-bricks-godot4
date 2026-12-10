@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta content="width=device-width,initial-scale=1" name="viewport"/>
+<meta content="Rooms and doors, things that stay done, save games, combat, lock-on and interacting: building a Zelda-style adventure with Logic Bricks." name="description"/>
+<title>
+   Building an Adventure Game | Logic Bricks Documentation
+  </title>
+<link href="https://brithe3dguy.com/logic-bricks/docs/adventure-games.html" rel="canonical"/>
+<link href="assets/css/site.css" rel="stylesheet"/>
+<link href="assets/images/favicon.svg" rel="icon" type="image/svg+xml"/>
+<meta content="#0A0A0F" name="theme-color"/>
+<meta content="website" property="og:type"/>
+<meta content="Building an Adventure Game | Bri The 3D Guy" property="og:title"/>
+<meta content="Official Logic Bricks documentation for Godot 4." property="og:description"/>
+<meta content="https://brithe3dguy.com/logic-bricks/docs/adventure-games.html" property="og:url"/>
+<meta content="https://brithe3dguy.com/images/bricks_thumb.png" property="og:image"/>
+</head>
+<body class="general" data-page="adventure-games.html">
+<div data-site-header="">
+</div>
+<div class="layout">
+<aside data-site-sidebar="">
+</aside>
+<main class="content">
+<nav aria-label="Breadcrumb" class="breadcrumb">
+<a href="index.html">Home</a>
+<span aria-hidden="true">›</span>
+<span aria-current="page">Building an Adventure Game</span>
+</nav>
+<section class="hero">
+<div aria-hidden="true" class="hero-category-mark">Logic Bricks Manual</div>
+<h1>Building an Adventure Game</h1>
+<p class="lead">Rooms and doors, things that stay done, save games, combat, lock-on and talking to people: the pieces of a Zelda-style game, one chain at a time.</p>
+<div aria-label="Page information" class="page-reading-meta">
+<span>◷ 8 min read</span>
+<span>Logic Bricks 3.11</span>
+</div>
+</section>
+
+<div class="callout tip">
+<strong>Rule of thumb</strong>
+Anything that has to survive a scene change (hearts, rupees, keys, the equipped item, inventory) belongs in a <a href="variables-states.html#variables-and-globals">global variable</a>. A node's own variables reset when its scene loads again.
+</div>
+
+<section>
+<h2 id="rooms-and-doors">Rooms and doors</h2>
+<p>Each room or dungeon is its own scene, and the player is placed in every one of them. A door changes the scene and names the <strong>entry point</strong> where the player should come out.</p>
+<ol>
+<li>In the new scene, add a <strong>Marker3D</strong> where the player should arrive, a step inside the room, and name it, for example <code>FromCave</code>.</li>
+<li>On the door: <code>Collision (player) → Gate → Scene</code> with <strong>Mode: Set Scene</strong> and <strong>Entry Point: FromCave</strong>.</li>
+<li>On the player: <code>Always → Gate → Teleport</code> with <strong>Mode: Scene Entry Point</strong> and <strong>Facing Node: Body</strong>. It moves the player to the marker once, when the scene starts.</li>
+</ol>
+<div class="callout">
+<strong>Good to know</strong>
+<ul>
+<li>Run a room on its own (Run Current Scene) and there is no entry point, so the player stays where it was placed. Handy for testing.</li>
+<li>Don't put the marker on the door that leads back, or the player is sent straight back.</li>
+<li><b>One scene, many rooms?</b> Give the <a href="actuators-3d.html#smooth-follow-camera-3d">Smooth Follow Camera</a> a <b>Room Group</b>: an Area3D box over each room's floor, all in one group. The camera never shows past the edges of the room the player is in and slides to the next room when the player walks in, like classic Zelda.</li>
+<li><b>Move Camera</b> on the Teleport moves a separate follow camera along with the player, so it doesn't fly across the room. Turn it off for fixed cameras.</li>
+<li><b>Facing the right way:</b> set the Teleport's <b>Facing Node</b> to the mesh Look At Input turns (for example <code>Body</code>), then rotate the marker so its forward (-Z, opposite the blue axis) points into the room. Only the mesh turns. Leave <b>Copy Rotation</b> off on players, because it turns the whole body and changes which way the movement keys go.</li>
+<li><b>Scene → Restart</b> keeps the last entry point, so after dying the player starts again at the room's entrance.</li>
+</ul>
+</div>
+<p>Bricks: <a href="actuators-3d.html#scene-3d">Scene</a>, <a href="actuators-3d.html#teleport-3d">Teleport</a>.</p>
+</section>
+
+<section>
+<h2 id="things-that-stay-done">Things that stay done</h2>
+<p>An opened chest should stay open, and a defeated boss should stay defeated, even after the player leaves and comes back. Use two chains:</p>
+<pre><code>Interact    → Gate → Remember (This Object)
+Remembered  → Gate → Visibility (hide Lid) + Visibility (show Treasure)</code></pre>
+<p>The first chain only remembers. The second shows the result, and because <strong>Remembered</strong> also fires when the scene loads, the chest starts open on the next visit.</p>
+<ul>
+<li><strong>This Object</strong> remembers one object in one scene. Nothing needs a name.</li>
+<li><strong>Named Flag</strong> is a name any object in any scene can check. The cave boss runs <code>Remember (Named Flag: cave_boss_defeated)</code>; a rock in the overworld runs <code>Remembered (Named Flag: cave_boss_defeated) → Edit Object (End Object)</code>.</li>
+<li><strong>Forget Everything</strong> on a New Game button clears all of it.</li>
+</ul>
+<p>Bricks: <a href="actuators-3d.html#remember-3d">Remember</a>, <a href="sensors-3d.html#remembered-common">Remembered</a>.</p>
+</section>
+
+<section>
+<h2 id="save-and-continue">Save game and Continue</h2>
+<p><a href="actuators-3d.html#save-load-3d">Save / Load</a> with <strong>Scope: Global Variables</strong> saves the whole game: every global variable, everything marked with Remember, the current scene and the entry point the player came in through.</p>
+<pre><code>Input (1, Just Pressed) → Gate → Save / Load
+    Mode: Save, Scope: Global Variables
+Input (2, Just Pressed) → Gate → Save / Load
+    Mode: Load, Scope: Global Variables, Go To Saved Scene: on</code></pre>
+<p>Loading returns to the saved scene, and the player arrives at that entry point, with chests and bosses as they were. Numbers, Vector3s and inventories load back exactly.</p>
+</section>
+
+<section>
+<h2 id="combat">Combat: hitting one enemy</h2>
+<p>Give each enemy a health variable and put it in a group such as <code>enemies</code>. The <a href="actuators-3d.html#melee-hitbox-3d">Melee Hitbox</a> action does the whole swing: it turns the sword's Area3D on for a moment and sends a signal to <em>each enemy it touches</em>, carrying the damage as the value.</p>
+<pre><code>Player (CharacterBody3D)
+└── Body           the mesh that turns
+    ├── SwordHitbox  Area3D, Monitoring off
+    └── SwordMesh    optional, shown only mid-swing
+
+Player:  Input (attack, Just Pressed)
+           → Gate → Melee Hitbox
+               Hitbox Node: SwordHitbox, Active Time: 0.2,
+               Hit Group: enemies, Signal: hit, Value: 1, Show Node: SwordMesh
+                  + Animation (attack)
+Enemy:   Signal Receive (hit, Store Value In: damage_taken)
+           → Gate → Modify Variable (health, Adjust By: -damage_taken)
+                  + Knockback (Away From: Signal Sender)
+Enemy:   Compare Variable (health &lt;= 0, Just Became True)
+           → Gate → Edit Object (End Object)</code></pre>
+<ul>
+<li>Each enemy is hit <strong>once per swing</strong>, and pressing again before Active Time ends does nothing.</li>
+<li><strong>Value</strong> can be a number, a variable name (its value is sent), true/false, or "text". <strong>Store Value In</strong> converts it to the variable's type.</li>
+<li><strong>Just Became True</strong> on Compare Variable fires once, so a defeated enemy drops its loot once. End Object stops the enemy's logic at once.</li>
+<li>Arrows and fireballs work the same way: <a href="actuators-3d.html#edit-object-3d">Edit Object</a> › Add Object with <strong>Projectile</strong> on sends Hit Signal to what it hits. Put the Spawn Point on the mesh so arrows fly where the character faces.</li>
+<li>Getting hit: <code>Collision (Hurtbox, Entered, group: enemies) → Gate → Knockback (Away From: Last Collided Object)</code>. Add a short invincibility state so one touch isn't counted many times.</li>
+</ul>
+<p>Bricks: <a href="actuators-3d.html#melee-hitbox-3d">Melee Hitbox</a>, <a href="sensors-3d.html#signal-common">Signal Receive</a>, <a href="actuators-3d.html#knockback-3d">Knockback</a>, <a href="sensors-3d.html#compare-variable-common">Compare Variable</a>.</p>
+</section>
+
+<section>
+<h2 id="tools">Hookshot, boomerang and carrying</h2>
+<h3>Boomerang</h3>
+<pre><code>Input (throw, Just Pressed) → Gate → Edit Object
+    Add Object: Boomerang.tscn, Spawn Point: Hand
+    Projectile on, Speed 14, Hit Group: enemies,
+    Return To Thrower on, Return Speed 18</code></pre>
+<p>It comes back on its first hit or at a wall, never hits the thrower, and disappears when caught. To call it back with a button instead, set <strong>Return When True</strong> to a bool variable (for example <code>call_back</code>) and set it with <code>Input → Modify Variable (call_back = true)</code>.</p>
+<h3>Hookshot and swinging rope</h3>
+<pre><code>Player (CharacterBody3D)
+├── Body
+│   └── Hand          Marker3D, the chain starts here
+└── (in the level)  Chain   MeshInstance3D, thin CylinderMesh
+
+Input (hook, Just Pressed) → Gate → Edit Object (Add Object: HookTip.tscn, Projectile on)
+                                     + State Hooked
+Hooked:  Always → Gate → Line Between
+    Line Node: Chain, From Node: Hand, To: Last Spawned Object,
+    Constrain on, Length When Attached, Rope</code></pre>
+<p><a href="actuators-3d.html#line-between-3d">Line Between</a> stretches the chain to the tip every frame. With <strong>Constrain</strong> on, the player can't go farther than the rope's length and swings from it while off the ground. Leave the Hooked state to let go; the player keeps the swing's speed until landing. Use <strong>Rope Length</strong> with a variable to reel in.</p>
+<h3>Picking up and throwing</h3>
+<p>Put the logic on the pot itself, and a <code>HoldPoint</code> Marker3D above the player's hands:</p>
+<pre><code>Pot:  Interact → Gate → Parent (Set Parent: HoldPoint, Snap To Parent, Hold Still)
+                        + State Held
+Held: Input (interact, Just Pressed) → Gate → Parent (Remove Parent, Throw 0, 3, -6)
+                        + State back</code></pre>
+<p>A state's chains start the frame after it is entered, so the same button can pick up and throw.</p>
+<p>Bricks: <a href="actuators-3d.html#edit-object-3d">Edit Object</a>, <a href="actuators-3d.html#line-between-3d">Line Between</a>, <a href="actuators-3d.html#parent-3d">Parent</a>, <a href="actuators-3d.html#state-3d">State</a>.</p>
+</section>
+
+<section>
+<h2 id="lock-on">Lock-On (Z-targeting)</h2>
+<pre><code>Player (CharacterBody3D)
+├── Body        the mesh that Look At Input turns
+└── LockMarker  optional arrow over the target (Top Level on)</code></pre>
+<pre><code>Input (lock_on, Just Pressed) → Gate → Lock-On
+    Action: Toggle, Target Group: enemies, Facing Node: Body</code></pre>
+<ul>
+<li><strong>Only the mesh turns.</strong> Set <strong>Facing Node</strong> to the same mesh as Look At Input. The physics body never turns, so the movement keys keep moving the same way and the player strafes around the target.</li>
+<li><strong>Use the same Forward Axis</strong> in Lock-On, Look At Input and Interact so they agree on which way the mesh faces.</li>
+<li><strong>Look At Input steps aside</strong> while locked (its <em>Pause While Locked On</em> option, on by default) and takes over again when the lock ends.</li>
+<li>The lock ends by itself when the target is removed or gets too far away. The <a href="sensors-3d.html#lock-on-3d">Lock-On trigger</a> can react with <em>Lost Target</em>.</li>
+<li>Cameras: turn on <em>Lock-On Framing</em> (3rd Person Camera) or <em>Frame Lock-On Target</em> (Smooth Follow Camera) to keep both in view.</li>
+<li>Aim at the target with <code>Signal Send → Lock-On Target</code> or <code>Rotate Towards → Lock-On Target</code>.</li>
+</ul>
+<p>Bricks: <a href="actuators-3d.html#lock-on-3d">Lock-On</a>, <a href="actuators-3d.html#look-at-input-3d">Look At Input</a>, <a href="actuators-3d.html#3rd-person-camera-3d">3rd Person Camera</a>, <a href="actuators-3d.html#smooth-follow-camera-3d">Smooth Follow Camera</a>.</p>
+</section>
+
+<section>
+<h2 id="interact">Talking, opening and reading</h2>
+<p>Put the <a href="sensors-3d.html#interact-3d">Interact</a> trigger on the thing the player uses, not on the player:</p>
+<pre><code>Chest (Area3D or Node3D)
+└── Prompt (Label3D "E: Open", hidden)
+
+Interact → Gate → Remember
+    Action: interact, Player Facing Node: Body, Prompt Node: Prompt</code></pre>
+<p>It fires when the player is close, facing it, and presses the action. When two things are in reach, only the one the player is closest to and facing reacts, and only its prompt shows.</p>
+</section>
+
+<section>
+<h2 id="point-and-click">Point and click</h2>
+<p>Walk where the player clicks, walk up to things before using them, and show which things can be clicked.</p>
+<pre><code>Player (CharacterBody3D)
+└── Body        the mesh
+
+Door (Node3D)
+├── StaticBody3D   (or an Area3D) so the mouse can find it
+└── WalkTo         Marker3D: where the player stands, -Z pointing at the door
+
+Level
+└── NavigationRegion3D (baked)   floor, walls and furniture inside it</code></pre>
+<p>On the player:</p>
+<pre><code>Always → Gate → Character Physics
+Always → Gate → Mouse
+    Mode: Move To Mouse Click, Use NavMesh, Ignore UI, Walk To Markers
+    Face On Arrival, Facing Node: Body</code></pre>
+<p>On the door:</p>
+<pre><code>Arrived (Walker: Player, Arrived Here) → Gate → Animation (open)
+Mouse (Hover Object)                   → Gate → Highlight (While Active)
+                                                 Cursor (While Active, Pointing Hand)</code></pre>
+<ul>
+<li><strong>Use NavMesh</strong> walks around walls and furniture. A NavigationAgent3D is added to the player if it has none. Without a baked navmesh it walks in a straight line (and prints a warning).</li>
+<li><strong>Ignore UI</strong>: clicks on the inventory, dialog boxes and buttons don't make the player walk, and the Mouse trigger's Ignore UI does the same for hotspots. An invisible full-screen root Control (common in UI scenes) doesn't count as UI.</li>
+<li><strong>WalkTo markers</strong>: clicking the door (any part of it) walks to its WalkTo marker. Without one, the player walks to the clicked spot.</li>
+<li>The <a href="sensors-3d.html#arrived-3d">Arrived</a> trigger fires once, only when the walk really ends there. Clicking somewhere else on the way, or getting stuck, doesn't count.</li>
+<li><strong>Using an item on something</strong>: <code>Inventory (Use Clicked Slot, Store Used Item: held)</code> + <code>Cursor (Held Item, String Variable: held)</code>. On the door: <code>Arrived Here</code> AND <code>Compare Variable (held == "Key")</code> → open. A right click can clear it: <code>Mouse (Right, Pressed)</code> → <code>Cursor (Clear Held Item)</code> + <code>Modify Variable (held = "")</code>.</li>
+<li>Turn the mesh toward where it walks with <a href="actuators-3d.html#look-at-movement-3d">Look At Movement</a>.</li>
+</ul>
+<p>Example: <code>Examples/Point And Click Demo/point_and_click.tscn</code> uses every chain above (its README walks through them).</p>
+<p>Bricks: <a href="actuators-3d.html#mouse-3d">Mouse</a>, <a href="sensors-3d.html#arrived-3d">Arrived</a>, <a href="sensors-3d.html#mouse-common">Mouse trigger</a>, <a href="actuators-3d.html#highlight-3d">Highlight</a>, <a href="actuators-3d.html#cursor-3d">Cursor</a>, <a href="actuators-3d.html#inventory-3d">Inventory</a>.</p>
+</section>
+
+<div class="callout tip">
+<strong>Example project</strong>
+The <code>Examples/World State Demo</code> scenes (overworld.tscn and cave.tscn) use every chain on this page. Each object's Editor Description explains its bricks.
+</div>
+
+<section class="related-topics">
+<span class="section-kicker">Keep learning</span>
+<h2>Related topics</h2>
+<div class="related-topic-grid">
+<a class="related-topic-card" href="variables-states.html"><strong>Variables, States &amp; Frames</strong><span>Global variables and states for invincibility and strafing.</span></a>
+<a class="related-topic-card" href="actuators-3d.html"><strong>3D Actions</strong><span>The full action reference.</span></a>
+<a class="related-topic-card" href="sensors-3d.html"><strong>3D Triggers</strong><span>The full trigger reference.</span></a>
+</div>
+</section>
+<div class="page-nav">
+<a class="page-nav-card previous" href="variables-states.html"><span class="page-nav-label">← Previous</span><strong>Variables, States &amp; Frames</strong></a>
+<a class="page-nav-card next" href="sensors-3d.html"><span class="page-nav-label">Next →</span><strong>3D Triggers</strong></a>
+</div>
+</main>
+<aside aria-label="On this page" class="page-toc">
+<div class="toc-box">
+<h3>On this page</h3>
+<ul>
+<li><a data-toc-target="rooms-and-doors" href="#rooms-and-doors">Rooms and doors</a></li>
+<li><a data-toc-target="things-that-stay-done" href="#things-that-stay-done">Things that stay done</a></li>
+<li><a data-toc-target="save-and-continue" href="#save-and-continue">Save game and Continue</a></li>
+<li><a data-toc-target="combat" href="#combat">Combat</a></li>
+<li><a data-toc-target="tools" href="#tools">Hookshot, boomerang, carrying</a></li>
+<li><a data-toc-target="lock-on" href="#lock-on">Lock-On</a></li>
+<li><a data-toc-target="interact" href="#interact">Talking, opening and reading</a></li>
+<li><a data-toc-target="point-and-click" href="#point-and-click">Point and click</a></li>
+</ul>
+</div>
+</aside>
+</div>
+<div data-site-footer="">
+</div>
+<div data-shortcut-dialog="">
+</div>
+<script src="assets/js/site-shell.js">
+</script>
+<script src="assets/js/site.js">
+</script>
+<button aria-label="Back to top" class="back-to-top" title="Back to top" type="button">
+   ↑
+  </button>
+</body>
+</html>

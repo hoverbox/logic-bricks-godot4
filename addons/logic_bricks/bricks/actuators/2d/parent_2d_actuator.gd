@@ -85,22 +85,26 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 	if mode == "remove_parent":
 		lines.append("# Parent 2D: reparent to the current scene root")
 		lines.append("var _parent2d_scene_root = get_tree().current_scene")
-		lines.append("if _parent2d_scene_root and get_parent() != _parent2d_scene_root:")
+		lines.append("if _parent2d_scene_root == self:")
+		lines.append("\tpush_warning(\"Parent 2D: this node is the scene root; it has no parent to remove\")")
+		lines.append("elif _parent2d_scene_root and get_parent() != _parent2d_scene_root:")
 		lines.append("\treparent(_parent2d_scene_root, %s)" % str(keep_transform).to_lower())
 		return {"actuator_code":"\n".join(lines)}
 
 	if target_mode == "group":
-		lines.append("var _parent2d_candidates = get_tree().get_nodes_in_group(\"%s\")" % parent_group.c_escape())
-		lines.append("var _parent2d_target = _parent2d_candidates[0] if not _parent2d_candidates.is_empty() else null")
-	else:
+		# First group member that is a valid parent (not self or one of our children)
 		lines.append("var _parent2d_target = null")
-		lines.append("if get_tree().current_scene:")
-		lines.append("\t_parent2d_target = get_tree().current_scene.find_child(\"%s\", true, false)" % parent_node.c_escape())
-		lines.append("if _parent2d_target == null:")
-		lines.append("\t_parent2d_target = get_tree().root.find_child(\"%s\", true, false)" % parent_node.c_escape())
+		lines.append("for _parent2d_candidate in get_tree().get_nodes_in_group(\"%s\"):" % parent_group.c_escape())
+		lines.append("\tif _parent2d_candidate != self and not is_ancestor_of(_parent2d_candidate):")
+		lines.append("\t\t_parent2d_target = _parent2d_candidate")
+		lines.append("\t\tbreak")
+	else:
+		lines.append("var _parent2d_target = _lb_find_target(\"%s\")" % parent_node.c_escape())
 
-	lines.append("if _parent2d_target and _parent2d_target != self:")
+	lines.append("if _parent2d_target == null:")
+	lines.append("\tpush_warning(\"Parent 2D: parent target not found\")")
+	lines.append("elif _parent2d_target == self or is_ancestor_of(_parent2d_target):")
+	lines.append("\tpush_warning(\"Parent 2D: a node cannot be parented to itself or to one of its own children\")")
+	lines.append("elif _parent2d_target != get_parent():  # already the parent: nothing to do")
 	lines.append("\treparent(_parent2d_target, %s)" % str(keep_transform).to_lower())
-	lines.append("else:")
-	lines.append("\tpush_warning(\"Parent 2D: parent target not found or target is self\")")
 	return {"actuator_code":"\n".join(lines)}

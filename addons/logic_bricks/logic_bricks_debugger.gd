@@ -6,6 +6,7 @@ extends CanvasLayer
 const SCAN_INTERVAL := 0.5
 const UPDATE_INTERVAL := 0.1
 const TOGGLE_KEY := KEY_F8
+const GLOBAL_VARS_SETTING: String = "logic_bricks/global_vars"
 
 var _panel: PanelContainer
 var _label: Label
@@ -143,13 +144,6 @@ func _node_has_watches(node: Node) -> bool:
 					return true
 	if _is_watch_enabled(node.get_meta("logic_bricks_debug_watch_state", false)):
 		return true
-	# Global watches are stored on the current scene root.
-	if node == get_tree().current_scene and node.has_meta("logic_bricks_global_vars"):
-		var globals = node.get_meta("logic_bricks_global_vars")
-		if globals is Array:
-			for data in globals:
-				if data is Dictionary and _is_watch_enabled(data.get("debug_watch", false)):
-					return true
 	return false
 
 
@@ -163,10 +157,14 @@ func _refresh_text() -> void:
 		var lines: Array[String] = []
 		_append_state_watch(node, lines)
 		_append_variable_watches(node, lines)
-		if node == get_tree().current_scene:
-			_append_global_watches(node, lines)
 		if not lines.is_empty():
 			sections.append("[ %s ]\n%s" % [str(node.name), "\n".join(lines)])
+	# Globals belong to the project, not to whichever scene is running, so they
+	# get their own section that shows in every scene.
+	var global_lines: Array[String] = []
+	_append_global_watches(global_lines)
+	if not global_lines.is_empty():
+		sections.append("[ Globals ]\n%s" % "\n".join(global_lines))
 	var has_watches := not sections.is_empty()
 	_label.text = "No watched variables or states." if not has_watches else "\n\n".join(sections)
 	if is_instance_valid(_panel):
@@ -192,24 +190,38 @@ func _append_variable_watches(node: Node, lines: Array[String]) -> void:
 			lines.append("%s: <not found; apply code>" % variable_name)
 
 
-func _append_global_watches(scene_root: Node, lines: Array[String]) -> void:
-	if not scene_root.has_meta("logic_bricks_global_vars"):
+func _append_global_watches(lines: Array[String]) -> void:
+	var globals := _get_global_definitions()
+	if globals.is_empty():
 		return
 	var global_node := get_node_or_null("/root/GlobalVars")
-	var globals = scene_root.get_meta("logic_bricks_global_vars")
-	if not (globals is Array):
-		return
 	var property_names := _get_property_names(global_node) if global_node else {}
 	for data in globals:
 		if not (data is Dictionary) or not _is_watch_enabled(data.get("debug_watch", false)):
 			continue
-		var variable_name := str(data.get("name", ""))
+		var variable_name := str(data.get("name", "")).strip_edges().replace(" ", "_")
 		if variable_name.is_empty():
 			continue
 		if global_node and property_names.has(variable_name):
-			lines.append("Global %s: %s" % [variable_name, _format_value(global_node.get(variable_name))])
+			lines.append("%s: %s" % [variable_name, _format_value(global_node.get(variable_name))])
 		else:
-			lines.append("Global %s: <not found>" % variable_name)
+			lines.append("%s: <not found in GlobalVars>" % variable_name)
+
+
+## Global variable definitions (including their debug-watch flags) are saved
+## project-wide in project.godot, so they are readable in any running scene.
+## Older projects kept them on the edited scene's root; use that as a fallback.
+func _get_global_definitions() -> Array:
+	if ProjectSettings.has_setting(GLOBAL_VARS_SETTING):
+		var project_globals = ProjectSettings.get_setting(GLOBAL_VARS_SETTING, [])
+		if project_globals is Array:
+			return project_globals
+	var tree := get_tree()
+	if tree and tree.current_scene and tree.current_scene.has_meta("logic_bricks_global_vars"):
+		var scene_globals = tree.current_scene.get_meta("logic_bricks_global_vars")
+		if scene_globals is Array:
+			return scene_globals
+	return []
 
 
 func _append_state_watch(node: Node, lines: Array[String]) -> void:

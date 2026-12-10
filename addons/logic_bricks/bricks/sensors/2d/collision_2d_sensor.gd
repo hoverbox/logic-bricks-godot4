@@ -211,7 +211,7 @@ func _generate_signal_code(detection_mode: String, area_var: String,
 			_append_contact_enter_lines(member_vars, "body", active_contacts, flag_var, collided_var, filter_type, filter_value)
 			member_vars.append("")
 			member_vars.append("func %s(body) -> void:" % body_exit_callback)
-			_append_contact_exit_lines(member_vars, "body", active_contacts)
+			_append_contact_exit_lines(member_vars, "body", active_contacts, filter_type, filter_value)
 		if detect_areas:
 			var area_exit_callback = "_on_collision_%s_contact_exit_area" % chain_name
 			member_vars.append("")
@@ -219,21 +219,32 @@ func _generate_signal_code(detection_mode: String, area_var: String,
 			_append_contact_enter_lines(member_vars, "area", active_contacts, flag_var, collided_var, filter_type, filter_value)
 			member_vars.append("")
 			member_vars.append("func %s(area) -> void:" % area_exit_callback)
-			_append_contact_exit_lines(member_vars, "area", active_contacts)
+			_append_contact_exit_lines(member_vars, "area", active_contacts, filter_type, filter_value)
+		if detect_bodies or detect_areas:
+			_append_contact_key_helper(member_vars)
 	else:
+		# Exited: filter in the callback, before storing, so an unrelated object
+		# leaving in the same tick can't overwrite a matching exit.
 		if detect_bodies:
 			member_vars.append("")
 			member_vars.append("func %s(body) -> void:" % body_callback)
+			_append_self_exclusion_lines(member_vars, "body")
+			_append_exit_filter_lines(member_vars, "body", filter_type, filter_value)
 			member_vars.append("\t%s = true" % flag_var)
 			member_vars.append("\t%s = body" % collided_var)
 		if detect_areas:
 			member_vars.append("")
 			member_vars.append("func %s(area) -> void:" % area_callback)
+			_append_self_exclusion_lines(member_vars, "area")
+			_append_exit_filter_lines(member_vars, "area", filter_type, filter_value)
 			member_vars.append("\t%s = true" % flag_var)
 			member_vars.append("\t%s = area" % collided_var)
 
 	# _ready(): connect signals on the located Area2D reference
 	ready_lines.append("if %s:" % area_var)
+	if not detect_bodies and not detect_areas:
+		# Nothing to connect: keep the block valid and tell the student why it never fires.
+		ready_lines.append("\tpush_warning(\"Collision trigger: tick Detect Bodies or Detect Areas, or it can never fire\")")
 	if detect_bodies:
 		ready_lines.append("\tif not %s.%s.is_connected(%s):" % [area_var, body_signal, body_callback])
 		ready_lines.append("\t\t%s.%s.connect(%s)" % [area_var, body_signal, body_callback])
@@ -261,11 +272,15 @@ func _generate_signal_code(detection_mode: String, area_var: String,
 		elif filter_type == "name":
 			sensor_lines.append("\t\tif %s.name == \"%s\":" % [collided_var, _gd_string(str(filter_value))])
 		sensor_lines.append("\t\t\t%s = false" % flag_var)
+		if not invert:
+			sensor_lines.append("\t\t\tset_meta(\"_lb_last_collided\", %s)  # for Signal Send / Knockback: Last Collided Object" % collided_var)
 		sensor_lines.append("\t\t\treturn %s" % ("false" if invert else "true"))
 		sensor_lines.append("\t%s = false  # Didn't match filter" % flag_var)
 		sensor_lines.append("\treturn %s" % ("true" if invert else "false"))
 	else:
 		sensor_lines.append("\t%s = false" % flag_var)
+		if not invert:
+			sensor_lines.append("\tset_meta(\"_lb_last_collided\", %s)  # for Signal Send / Knockback: Last Collided Object" % collided_var)
 		sensor_lines.append("\treturn %s" % ("false" if invert else "true"))
 
 	sensor_lines.append(").call()")
@@ -278,21 +293,10 @@ func _generate_signal_code(detection_mode: String, area_var: String,
 
 
 func _append_contact_enter_lines(lines: Array[String], obj_name: String, active_contacts: String, flag_var: String, collided_var: String, filter_type: String, filter_value: String) -> void:
+	_append_self_exclusion_lines(lines, obj_name)
+	lines.append("\tvar _contact_key: Node = _lb_collision_contact_key(%s)" % obj_name)
 	lines.append("\tvar _contact_target: Node = %s" % obj_name)
-	lines.append("\tvar _contact_owner: Node = %s.get_owner() if is_instance_valid(%s) else null" % [obj_name, obj_name])
-	if filter_type == "group" and not filter_value.is_empty():
-		lines.append("\tif not %s.is_in_group(\"%s\"):" % [obj_name, _gd_string(str(filter_value))])
-		lines.append("\t\tif _contact_owner and _contact_owner.is_in_group(\"%s\"):" % _gd_string(str(filter_value)))
-		lines.append("\t\t\t_contact_target = _contact_owner")
-		lines.append("\t\telse:")
-		lines.append("\t\t\treturn")
-	elif filter_type == "name" and not filter_value.is_empty():
-		lines.append("\tif %s.name != \"%s\":" % [obj_name, _gd_string(str(filter_value))])
-		lines.append("\t\tif _contact_owner and _contact_owner.name == \"%s\":" % _gd_string(str(filter_value)))
-		lines.append("\t\t\t_contact_target = _contact_owner")
-		lines.append("\t\telse:")
-		lines.append("\t\t\treturn")
-	lines.append("\tvar _contact_key: Node = _contact_owner if _contact_owner else _contact_target")
+	_append_contact_filter_lines(lines, obj_name, filter_type, filter_value, true)
 	lines.append("\tvar _contact_count: int = int(%s.get(_contact_key, 0))" % active_contacts)
 	lines.append("\t%s[_contact_key] = _contact_count + 1" % active_contacts)
 	lines.append("\tif _contact_count == 0:")
@@ -300,9 +304,11 @@ func _append_contact_enter_lines(lines: Array[String], obj_name: String, active_
 	lines.append("\t\t%s = _contact_target" % collided_var)
 
 
-func _append_contact_exit_lines(lines: Array[String], obj_name: String, active_contacts: String) -> void:
-	lines.append("\tvar _contact_owner: Node = %s.get_owner() if is_instance_valid(%s) else null" % [obj_name, obj_name])
-	lines.append("\tvar _contact_key: Node = _contact_owner if _contact_owner else %s" % obj_name)
+func _append_contact_exit_lines(lines: Array[String], obj_name: String, active_contacts: String, filter_type: String = "any", filter_value: String = "") -> void:
+	_append_self_exclusion_lines(lines, obj_name)
+	lines.append("\tvar _contact_key: Node = _lb_collision_contact_key(%s)" % obj_name)
+	# Same filter as enter, so objects that never counted can't un-count others.
+	_append_contact_filter_lines(lines, obj_name, filter_type, filter_value, false)
 	lines.append("\tif not %s.has(_contact_key):" % active_contacts)
 	lines.append("\t\treturn")
 	lines.append("\tvar _contact_count: int = int(%s[_contact_key]) - 1" % active_contacts)
@@ -310,6 +316,73 @@ func _append_contact_exit_lines(lines: Array[String], obj_name: String, active_c
 	lines.append("\t\t%s.erase(_contact_key)" % active_contacts)
 	lines.append("\telse:")
 	lines.append("\t\t%s[_contact_key] = _contact_count" % active_contacts)
+
+
+## Exited-mode filter: skip objects that don't match Group/Name.
+func _append_exit_filter_lines(lines: Array[String], obj_name: String, filter_type: String, filter_value: String) -> void:
+	if filter_value.is_empty() or not (filter_type in ["group", "name"]):
+		return
+	var v := _gd_string(str(filter_value))
+	if filter_type == "group":
+		lines.append("\tif not %s.is_in_group(\"%s\"):" % [obj_name, v])
+	else:
+		lines.append("\tif %s.name != \"%s\":" % [obj_name, v])
+	lines.append("\t\treturn")
+
+
+## Ignore the node running these Logic Bricks and anything under it, so an Area
+## that is a child of the player's own body never detects the player itself.
+func _append_self_exclusion_lines(lines: Array[String], obj_name: String) -> void:
+	lines.append("\tif not is_instance_valid(%s) or %s == self or is_ancestor_of(%s):" % [obj_name, obj_name, obj_name])
+	lines.append("\t\treturn")
+
+
+## Group/Name filter. Matches the object itself, or the logical object it
+## belongs to (e.g. a hitbox Area inside an enemy scene matches the enemy).
+func _append_contact_filter_lines(lines: Array[String], obj_name: String, filter_type: String, filter_value: String, set_target: bool) -> void:
+	if filter_value.is_empty() or not (filter_type in ["group", "name"]):
+		return
+	var v := _gd_string(str(filter_value))
+	var obj_test: String
+	var key_test: String
+	if filter_type == "group":
+		obj_test = "%s.is_in_group(\"%s\")" % [obj_name, v]
+		key_test = "_contact_key.is_in_group(\"%s\")" % v
+	else:
+		obj_test = "%s.name == \"%s\"" % [obj_name, v]
+		key_test = "_contact_key.name == \"%s\"" % v
+	lines.append("\tif not %s:" % obj_test)
+	lines.append("\t\tif _contact_key != %s and %s:" % [obj_name, key_test])
+	lines.append("\t\t\t%s" % ("_contact_target = _contact_key" if set_target else "pass"))
+	lines.append("\t\telse:")
+	lines.append("\t\t\treturn")
+
+
+## Shared runtime helper (deduplicated by signature by the manager).
+## Returns the "logical object" a touching body/area belongs to:
+##   1. the nearest instanced-scene root (player.tscn, enemy.tscn, ...), so an
+##      enemy's body and its hitbox Areas count as one touch;
+##   2. otherwise the physics body itself (floor, walls placed in the level);
+##   3. otherwise, for an Area, its nearest parent physics body.
+## Never resolves to the current level root. The old get_owner() key did, which
+## made every body in the level share a single key (floor latched it forever).
+func _append_contact_key_helper(lines: Array[String]) -> void:
+	lines.append("")
+	lines.append("func _lb_collision_contact_key(obj: Node) -> Node:")
+	lines.append("\tvar _scene_root: Node = get_tree().current_scene if is_inside_tree() else null")
+	lines.append("\tvar _n: Node = obj")
+	lines.append("\twhile _n and _n != _scene_root:")
+	lines.append("\t\tif not _n.scene_file_path.is_empty():")
+	lines.append("\t\t\treturn _n")
+	lines.append("\t\t_n = _n.get_parent()")
+	lines.append("\tif obj is PhysicsBody3D or obj is PhysicsBody2D:")
+	lines.append("\t\treturn obj")
+	lines.append("\t_n = obj.get_parent()")
+	lines.append("\twhile _n and _n != _scene_root:")
+	lines.append("\t\tif _n is PhysicsBody3D or _n is PhysicsBody2D:")
+	lines.append("\t\t\treturn _n")
+	lines.append("\t\t_n = _n.get_parent()")
+	lines.append("\treturn obj")
 
 
 ## Generate overlap/polling detection code
@@ -330,7 +403,7 @@ func _generate_overlapping_code(area_var: String,
 	if detect_areas:
 		lines.append("\t_detected.append_array(%s.get_overlapping_areas())" % area_var)
 
-	lines.append("\t")
+	lines.append("\t_detected = _detected.filter(func(obj): return obj != self and not is_ancestor_of(obj))")
 	_add_filter_code(lines, filter_type, filter_value, invert)
 	lines.append(").call()")
 
@@ -338,6 +411,19 @@ func _generate_overlapping_code(area_var: String,
 
 
 func _add_filter_code(lines: Array[String], filter_type: String, filter_value: String, invert: bool = false) -> void:
+	if not invert:
+		# Remember what was touched for Signal Send / Knockback (Last Collided Object).
+		match filter_type:
+			"group":
+				if not filter_value.is_empty():
+					lines.append("\t_detected = _detected.filter(func(obj): return obj.is_in_group(\"%s\"))" % _gd_string(str(filter_value)))
+			"name":
+				if not filter_value.is_empty():
+					lines.append("\t_detected = _detected.filter(func(obj): return obj.name == \"%s\")" % _gd_string(str(filter_value)))
+		lines.append("\tif not _detected.is_empty():")
+		lines.append("\t\tset_meta(\"_lb_last_collided\", _detected[0])")
+		lines.append("\treturn not _detected.is_empty()")
+		return
 	if filter_type == "any":
 		lines.append("\treturn _detected.size() > 0" if not invert else "\treturn _detected.size() == 0")
 	elif filter_type == "group" and not filter_value.is_empty():

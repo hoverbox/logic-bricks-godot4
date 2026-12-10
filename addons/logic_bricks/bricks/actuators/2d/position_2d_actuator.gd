@@ -47,7 +47,9 @@ func get_property_definitions() -> Array:
 
 func get_configuration_warnings(node: Node = null) -> Array[String]:
 	var warnings := super.get_configuration_warnings(node)
-	if _validation_all_numeric_zero(["x", "y"]):
+	# Moving to (0, 0) with Set Position is legitimate; only warn for movement.
+	var method := str(properties.get("movement_method", "character_velocity")).to_lower().replace(" ", "_")
+	if method not in ["set_position", "position"] and _validation_all_numeric_zero(["x", "y"]):
 		warnings.append("Put a Value or Variable in X or Y")
 	return warnings
 

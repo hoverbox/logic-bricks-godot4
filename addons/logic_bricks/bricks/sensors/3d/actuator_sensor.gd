@@ -6,6 +6,9 @@ extends "res://addons/logic_bricks/core/logic_brick.gd"
 ## Fires TRUE the frame an action runs, FALSE when it doesn't.
 ## The action must be on the same node and have an instance name set.
 ## Useful for chaining actions: "do X when Y action is running".
+## Timing contract: each source chain writes its action's flag at the end of the
+## chain. A watcher chain that runs after the source chain (later in the list, same
+## process loop) sees this tick's value; one that runs before it sees last tick's.
 
 
 func _init() -> void:
@@ -40,7 +43,7 @@ func get_property_definitions() -> Array:
 
 func get_tooltip_definitions() -> Dictionary:
 	return {
-		"_description": "Fires TRUE when the named action on this node matches the chosen state.\nThe action must have an instance name set.",
+		"_description": "Fires TRUE when the named action on this node matches the chosen state.\nThe action must have an instance name set.\nTiming: chains run top to bottom. If the action's chain is above this one, this sees the action on the same frame; if it is below (or runs in the other process loop), this sees it one frame later.",
 		"actuator_name": "The instance name of the action to watch.\nMust match the Name field on the action's graph node.",
 		"trigger_on": "Active: fires TRUE while the actuator is running.\nInactive: fires TRUE while the actuator is NOT running.",
 	}

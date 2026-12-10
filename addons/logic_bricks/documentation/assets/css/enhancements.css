@@ -357,3 +357,52 @@ details.collapsible-guidance:not([open])>summary {
   color: #f2f6fc;
   font-size: 13px;
 }
+
+/* Code blocks in guides and callouts scroll instead of running off the page. */
+.content pre {
+  overflow-x: auto;
+  max-width: 100%;
+}
+/* Key/meaning tables in guides (Brick Packs, Brick Pack API). Unlike the
+   Brick Reference table, long text wraps inside the content column. */
+.reference-table.api-table {
+  table-layout: fixed;
+  margin: 14px 0 26px;
+}
+.reference-table.api-table th:first-child {
+  width: 36%;
+}
+.reference-table.api-table td,
+.reference-table.api-table td:last-child {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  vertical-align: top;
+}
+@media (max-width: 760px) {
+  .reference-table.api-table,
+  .reference-table.api-table tbody,
+  .reference-table.api-table tr,
+  .reference-table.api-table td {
+    display: block;
+    width: 100%;
+  }
+  .reference-table.api-table thead {
+    display: none;
+  }
+  .reference-table.api-table td:first-child {
+    padding-bottom: 4px;
+    border-bottom: 0;
+  }
+}
+.reference-table.api-table code {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+/* Long inline code (file paths) wraps instead of widening the page on phones.
+   Code blocks (pre) keep their lines and scroll. */
+.content p code,
+.content li code,
+.content td code,
+.content .callout code {
+  overflow-wrap: anywhere;
+}

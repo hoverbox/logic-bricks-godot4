@@ -56,6 +56,17 @@ func get_tooltip_definitions() -> Dictionary:
 		"rotation_speed": "How quickly the camera rotates toward the source rotation.",
 	}
 
+## The follow offset is captured once and kept across logic state changes
+## (re-capturing it from a lagging camera after every state change made the
+## framing drift). It is captured again when a different camera is found.
+func get_kept_member_vars() -> PackedStringArray:
+	var kept := PackedStringArray(["_*_initial_offset", "_*_offset_ready", "smooth_follow_camera_2d_*"])
+	var named := _sanitize_identifier(instance_name.to_lower())
+	if not named.is_empty():
+		kept.append(named)
+	return kept
+
+
 func generate_code(node: Node, chain_name: String) -> Dictionary:
 	var camera_node_name = str(properties.get("camera_node_name", "Camera2D")).strip_edges()
 	var positioning := str(properties.get("positioning", "Keep Offset")).strip_edges().to_lower()
@@ -71,7 +82,7 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 	var rotation_source_node_name = str(properties.get("rotation_source_node_name", "")).strip_edges()
 	var follow_rotation = bool(properties.get("follow_rotation", false))
 	var rotation_speed := _num("rotation_speed", 5.0, 6)
-	var base_name = instance_name.to_lower().replace(" ", "_") if not instance_name.is_empty() else "smooth_follow_camera_2d"
+	var base_name = _action_member_base("smooth_follow_camera_2d", chain_name)
 	var camera_var = base_name
 	var offset_var = "_%s_initial_offset" % base_name
 	var ready_var = "_%s_offset_ready" % base_name
@@ -88,8 +99,9 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 	lines.append("if _node_name_%s.is_empty():" % chain_name)
 	lines.append("\tpush_warning(\"Smooth Follow Camera 2D: No camera node name set\")")
 	lines.append("\t%s = null" % camera_var)
-	lines.append("elif %s == null or %s.name != _node_name_%s:" % [camera_var, camera_var, chain_name])
-	lines.append("\tvar _found_node_%s = _lb_find_node_in_current_scene(_node_name_%s)" % [chain_name, chain_name])
+	lines.append("elif not is_instance_valid(%s) or %s.name != _node_name_%s:" % [camera_var, camera_var, chain_name])
+	lines.append("\t%s = null  # cleared first so a failed lookup never keeps a stale target" % camera_var)
+	lines.append("\tvar _found_node_%s = _lb_find_target(_node_name_%s)" % [chain_name, chain_name])
 	lines.append("\tif _found_node_%s is Camera2D:" % chain_name)
 	lines.append("\t\t%s = _found_node_%s" % [camera_var, chain_name])
 	lines.append("\t\t%s = false" % ready_var)
@@ -100,7 +112,7 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 		lines.append("if _rot_source_name_%s.is_empty():" % chain_name)
 		lines.append("\t%s = self if self is Node2D else null" % rot_source_var)
 		lines.append("else:")
-		lines.append("\tvar _found_rot_source_%s = _lb_find_node_in_current_scene(_rot_source_name_%s)" % [chain_name, chain_name])
+		lines.append("\tvar _found_rot_source_%s = _lb_find_target(_rot_source_name_%s)" % [chain_name, chain_name])
 		lines.append("\tif _found_rot_source_%s is Node2D:" % chain_name)
 		lines.append("\t\t%s = _found_rot_source_%s" % [rot_source_var, chain_name])
 		lines.append("\telif _found_rot_source_%s:" % chain_name)
@@ -122,15 +134,21 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 	lines.append("\tvar _target_pos_%s = _follow_pos_%s + %s" % [chain_name, chain_name, offset_var])
 	lines.append("\tvar _desired_pos_%s = %s.global_position" % [chain_name, camera_var])
 	if follow_pos_x:
-		lines.append("\tif abs(_target_pos_%s.x - %s.global_position.x) > %s:" % [chain_name, camera_var, dead_zone_x])
-		lines.append("\t\t_desired_pos_%s.x = _target_pos_%s.x" % [chain_name, chain_name])
+		# Dead zone: move only enough to keep the target on the zone edge.
+		lines.append("\tvar _dz_diff_x_%s = _target_pos_%s.x - %s.global_position.x" % [chain_name, chain_name, camera_var])
+		lines.append("\tvar _dz_x_%s = absf(float(%s))" % [chain_name, dead_zone_x])
+		lines.append("\tif absf(_dz_diff_x_%s) > _dz_x_%s:" % [chain_name, chain_name])
+		lines.append("\t\t_desired_pos_%s.x = _target_pos_%s.x - signf(_dz_diff_x_%s) * _dz_x_%s" % [chain_name, chain_name, chain_name, chain_name])
 	if follow_pos_y:
-		lines.append("\tif abs(_target_pos_%s.y - %s.global_position.y) > %s:" % [chain_name, camera_var, dead_zone_y])
-		lines.append("\t\t_desired_pos_%s.y = _target_pos_%s.y" % [chain_name, chain_name])
-	lines.append("\t%s.global_position = %s.global_position.lerp(_desired_pos_%s, %s * _delta)" % [camera_var, camera_var, chain_name, follow_speed])
+		# Dead zone: move only enough to keep the target on the zone edge.
+		lines.append("\tvar _dz_diff_y_%s = _target_pos_%s.y - %s.global_position.y" % [chain_name, chain_name, camera_var])
+		lines.append("\tvar _dz_y_%s = absf(float(%s))" % [chain_name, dead_zone_y])
+		lines.append("\tif absf(_dz_diff_y_%s) > _dz_y_%s:" % [chain_name, chain_name])
+		lines.append("\t\t_desired_pos_%s.y = _target_pos_%s.y - signf(_dz_diff_y_%s) * _dz_y_%s" % [chain_name, chain_name, chain_name, chain_name])
+	lines.append("\t%s.global_position = %s.global_position.lerp(_desired_pos_%s, clampf(%s * _delta, 0.0, 1.0))" % [camera_var, camera_var, chain_name, follow_speed])
 	if follow_rotation:
-		lines.append("\tif %s:" % rot_source_var)
-		lines.append("\t\t%s.global_rotation = lerp_angle(%s.global_rotation, %s.global_rotation, %s * _delta)" % [camera_var, camera_var, rot_source_var, rotation_speed])
+		lines.append("\tif is_instance_valid(%s):" % rot_source_var)
+		lines.append("\t\t%s.global_rotation = lerp_angle(%s.global_rotation, %s.global_rotation, clampf(%s * _delta, 0.0, 1.0))" % [camera_var, camera_var, rot_source_var, rotation_speed])
 	lines.append("elif not %s:" % camera_var)
 	lines.append("\tpush_warning(\"Smooth Follow Camera 2D: No Camera2D assigned\")")
 	return {"actuator_code": "\n".join(lines), "member_vars": member_vars}

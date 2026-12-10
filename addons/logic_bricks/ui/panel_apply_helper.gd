@@ -5,6 +5,12 @@ extends RefCounted
 ## need, the "unapplied changes" marker, per-brick warnings after Apply, and
 ## View Chain Code / Add Script.
 
+const BrickRegistry = preload("res://addons/logic_bricks/core/brick_registry.gd")
+
+## Set to true to go back to the old minimize/restore inspector refresh if
+## @export slots ever fail to update after Apply Code. It is much slower.
+const USE_WINDOW_REFRESH_HACK := false  # true = old minimize/restore refresh
+
 var panel = null
 
 
@@ -45,7 +51,8 @@ func _on_add_script_pressed() -> void:
 
 	if panel.editor_interface:
 		panel.editor_interface.get_resource_filesystem().update_file(script_path)
-	var script = ResourceLoader.load(script_path, "GDScript", ResourceLoader.CACHE_MODE_IGNORE)
+	# Normal (cached) load so the node and the editor share one script object.
+	var script = ResourceLoader.load(script_path, "GDScript")
 	if not script:
 		push_error("Logic Bricks: Script was created but could not be loaded: %s" % script_path)
 		return
@@ -149,6 +156,8 @@ func _refresh_apply_validation_warnings() -> void:
 	var typing_count := 0
 	var connections = panel.graph_edit.get_connection_list()
 	var has_character_physics_chain := _has_always_character_physics_chain()
+	var typing = panel._property_helper.typing_assistance
+	typing.begin_pass()
 	for child in panel.graph_edit.get_children():
 		if not (child is GraphNode and child.has_meta("brick_data")):
 			continue
@@ -168,6 +177,11 @@ func _refresh_apply_validation_warnings() -> void:
 				var text := str(message).strip_edges()
 				if not text.is_empty():
 					messages.append(text)
+		# A pack whose [requires] are not met (an addon or project setting).
+		var pack_info: Dictionary = BrickRegistry.get_brick_info(str(brick_data.get("brick_class", ""))) if BrickRegistry.is_pack_class(str(brick_data.get("brick_class", ""))) else {}
+		if pack_info.has("pack_id"):
+			for problem in BrickRegistry.get_pack_requirement_problems(str(pack_info["pack_id"])):
+				messages.append("%s needs %s" % [pack_info.get("pack_name", ""), problem])
 		if str(brick_data.get("brick_class", "")) == "PositionActuator" and brick_instance != null:
 			var movement_method := str(brick_instance.get_property("movement_method", "character_velocity")).to_lower().replace(" ", "_")
 			if movement_method == "character_velocity" and not has_character_physics_chain:
@@ -176,6 +190,7 @@ func _refresh_apply_validation_warnings() -> void:
 		if not str(report.get("graph_node_id", "")).is_empty() and str(report["graph_node_id"]) == str(child.name):
 			messages.append(str(report.get("short_message", "Generated code error")))
 		_set_apply_warning(child, messages)
+	typing.end_pass()
 	if panel._typing_notice:
 		panel._typing_notice.text = "⚠ Names: %d" % typing_count
 		panel._typing_notice.visible = typing_count > 0
@@ -292,7 +307,8 @@ func _on_apply_code_pressed() -> void:
 	# Forget the previous Apply's generated-code error until this Apply decides.
 	panel.manager.last_apply_report = {}
 	panel._apply_validation_active = true
-	_refresh_apply_validation_warnings()
+	# (Validation warnings are rebuilt once, after the script is written below.
+	# Running them here too just did the same work twice per Apply.)
 
 	panel._graph_helper.sync_graph_ui_to_bricks()
 	panel._save_graph_to_metadata()
@@ -361,15 +377,17 @@ func _on_apply_code_pressed() -> void:
 		push_error("Logic Bricks: Node was freed during Apply Code — try again.")
 		return
 
-	# Reload the script with cache bypass
-	var reloaded_script = ResourceLoader.load(script_path, "", ResourceLoader.CACHE_MODE_IGNORE)
+	# Update the editor's own copy of the script in place. Do NOT load a second
+	# copy with CACHE_MODE_IGNORE: the node would get the new copy while the
+	# editor (and the open Script tab) kept the cached old one, so the new
+	# @export appeared for a moment and then vanished when the editor reloaded
+	# its stale copy, and the Script tab kept showing the old code.
+	var reloaded_script = _reload_script_in_place(_apply_node, script_path)
 
 	if not reloaded_script:
 		push_error("Logic Bricks: Failed to reload script from disk!")
 		return
 
-	# Apply the reloaded script to the node
-	_apply_node.set_script(reloaded_script)
 	_clear_unapplied_changes()
 	panel._version_helper.refresh_notice()
 
@@ -379,7 +397,13 @@ func _on_apply_code_pressed() -> void:
 	if is_instance_valid(_apply_node):
 		_apply_scene_setup_assign(_apply_node, chains)
 
-	# Minimize/restore is the only reliable way to force Godot to rebuild
+	# Fast path: refresh the inspector directly instead of minimizing the whole
+	# editor window (the OS window animation was most of Apply Code's delay).
+	if not USE_WINDOW_REFRESH_HACK:
+		_refresh_inspector_after_reload(_apply_node, reloaded_script)
+		return
+
+	# Legacy path: minimize/restore forces Godot to rebuild
 	# the inspector's @export slots after a script reload.
 	# Hide all secondary Window nodes first — any visible child Window (including
 	# the addon pop-out or other editor sub-windows) can prevent the OS-level
@@ -571,6 +595,107 @@ func _apply_scene_setup_create(node: Node, chains: Array) -> void:
 			stale_flash.append(child)
 	for cl in stale_flash:
 		cl.free()
+
+
+## Puts the script at script_path into its new state on disk using the ONE
+## script object the editor already uses (the cached one), so the node, the
+## inspector and the Script tab all agree. Values the student changed in the
+## inspector are kept for variables that still exist.
+func _reload_script_in_place(node: Node, script_path: String) -> Script:
+	var new_code := FileAccess.get_file_as_string(script_path)
+	if new_code.is_empty() and FileAccess.get_open_error() != OK:
+		return null
+
+	# Default cache mode returns the editor's cached script (or loads and caches it).
+	var script: Script = ResourceLoader.load(script_path, "", ResourceLoader.CACHE_MODE_REUSE)
+	if not script:
+		return null
+
+	# Remember inspector values the student changed (not defaults), so a new
+	# default from the Variables panel still shows for untouched variables.
+	var kept_values := {}
+	var old_script: Script = node.get_script()
+	if old_script:
+		for prop in node.get_property_list():
+			if not (int(prop["usage"]) & PROPERTY_USAGE_SCRIPT_VARIABLE):
+				continue
+			var prop_name: StringName = prop["name"]
+			var value = node.get(prop_name)
+			var default_value = old_script.get_property_default_value(prop_name)
+			if typeof(value) != typeof(default_value) or value != default_value:
+				kept_values[prop_name] = value
+
+	script.source_code = new_code
+	# set_script() ignores the same script, so clear it first. Creating the new
+	# placeholder re-reads the @export list from the new source.
+	node.set_script(null)
+	node.set_script(script)
+	var err := script.reload(true)
+	if err != OK:
+		# Generated-code errors are reported by the Apply report; keep going so
+		# the node still has its script.
+		push_warning("Logic Bricks: Script reloaded with errors (%s)." % error_string(err))
+
+	var new_names := {}
+	for prop in node.get_property_list():
+		if int(prop["usage"]) & PROPERTY_USAGE_SCRIPT_VARIABLE:
+			new_names[prop["name"]] = true
+	for prop_name in kept_values:
+		if new_names.has(prop_name):
+			node.set(prop_name, kept_values[prop_name])
+
+	_sync_open_script_tab(script, new_code)
+	return script
+
+
+## If the script is open in the Script editor, replace the tab's text with the
+## new code. Otherwise the tab keeps showing old code and its next parse can
+## put the old source back into the script.
+func _sync_open_script_tab(script: Script, new_code: String) -> void:
+	if not panel.editor_interface:
+		return
+	var script_editor = panel.editor_interface.get_script_editor()
+	if not script_editor:
+		return
+	var open_scripts: Array = script_editor.get_open_scripts()
+	var open_editors: Array = script_editor.get_open_script_editors()
+	for i in mini(open_scripts.size(), open_editors.size()):
+		var open_script: Script = open_scripts[i]
+		if open_script != script and (open_script == null or open_script.resource_path != script.resource_path):
+			continue
+		var code_edit = open_editors[i].get_base_editor()
+		if not (code_edit is CodeEdit) or code_edit.text == new_code:
+			continue
+		var caret_line: int = code_edit.get_caret_line()
+		var scroll: float = code_edit.scroll_vertical
+		code_edit.text = new_code
+		code_edit.set_caret_line(mini(caret_line, code_edit.get_line_count() - 1))
+		code_edit.scroll_vertical = scroll
+		# The text matches the file on disk, so the tab is not "unsaved".
+		code_edit.tag_saved_version()
+
+
+## Refreshes the inspector's @export slots after a script reload without
+## minimizing the window. The editor can reload the script again a moment after
+## Apply (filesystem update / script editor), which replaces the script instance
+## and drops a single early refresh, so the refresh is repeated a few times.
+## Selection is never changed, so the Logic Bricks panel is not reloaded.
+func _refresh_inspector_after_reload(node: Node, reloaded_script: Script) -> void:
+	if is_instance_valid(reloaded_script):
+		panel.editor_interface.edit_script(reloaded_script, 1)
+	for delay in [0.0, 0.15, 0.5]:
+		if delay > 0.0:
+			await panel.get_tree().create_timer(delay).timeout
+		else:
+			await panel.get_tree().process_frame
+		if not is_instance_valid(node) or not is_instance_valid(panel):
+			return
+		node.notify_property_list_changed()
+		var inspector = panel.editor_interface.get_inspector()
+		if inspector and inspector.get_edited_object() == node:
+			# inspector_only = true: rebuild the inspector for this node without
+			# switching the main screen or changing the selection.
+			panel.editor_interface.inspect_object(node, "", true)
 
 
 func _finish_apply_window_refresh(restore_mode: int, other_windows: Array, was_popout_open: bool, reloaded_script: Script) -> void:

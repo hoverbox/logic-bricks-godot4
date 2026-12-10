@@ -2,6 +2,9 @@
 
 extends "res://addons/logic_bricks/core/logic_brick.gd"
 
+const SoundBusHelper = preload("res://addons/logic_bricks/core/sound_bus_helper.gd")
+
+
 ## Audio 2D Actuator - Play 2D/UI audio with file selection, volume, pitch, and play modes
 ## Creates and manages its own AudioStreamPlayer or AudioStreamPlayer2D at runtime
 ## Loop behavior is implemented by replaying on `finished`, which matches logic-brick
@@ -37,6 +40,7 @@ func _initialize_properties() -> void:
 		"loop":          false,
 		"play_mode":     "restart",         # restart, overlap, ignore_if_playing
 		"audio_bus":     "",
+		"sound_name":    "",
 		"fade_duration": 1.0,
 	}
 
@@ -103,6 +107,11 @@ func get_property_definitions() -> Array:
 			"default": ""
 		},
 		{
+			"name": "sound_name",
+			"type": TYPE_STRING,
+			"default": ""
+		},
+		{
 			"name": "fade_duration",
 			"type": TYPE_FLOAT,
 			"hint": PROPERTY_HINT_RANGE,
@@ -124,6 +133,7 @@ func get_tooltip_definitions() -> Dictionary:
 		"pitch_random": "Random pitch variation ± this amount each play.",
 		"loop":         "Replay the sound again when it finishes.",
 		"audio_bus":    "Audio bus name. Leave empty for Master.",
+		"sound_name":   "Give this sound a name (for example Footsteps). Stop, Pause and Fade Out bricks with the same name control it, and an Audio FX brick can add effects to it.\nLeave empty: Stop/Pause/Fade Out then control every sound this node's audio bricks started.",
 		"fade_duration":"Duration of fade in/out in seconds.",
 	}
 
@@ -146,8 +156,10 @@ func get_field_visibility_rules(context_node: Node) -> Dictionary:
 			match prop_name:
 				"sound_file":
 					shown[child] = needs_file
-				"player_type", "play_mode", "loop", "pitch_random", "audio_bus":
+				"player_type", "play_mode", "pitch_random":
 					shown[child] = is_play
+				"loop", "audio_bus":
+					shown[child] = needs_file
 				"fade_duration":
 					shown[child] = is_fade
 				"volume", "pitch":
@@ -175,6 +187,8 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 	play_mode = play_mode.to_lower().replace(" ", "_")
 	player_type = player_type.to_lower().replace(" ", "_")
 	audio_bus = audio_bus.strip_edges()
+	var sound_name := str(properties.get("sound_name", "")).strip_edges()
+	var bus_value := SoundBusHelper.bus_code(sound_name, audio_bus)
 
 	if player_type in ["audiostreamplayer2d", "audio_stream_player2d", "stream_player_2d", "player_2d", "2d"]:
 		player_type = "stream_player_2d"
@@ -184,19 +198,17 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 	var player_class = "AudioStreamPlayer2D" if player_type == "stream_player_2d" else "AudioStreamPlayer"
 	var player_var = "_audio2d_player_%s" % chain_name
 	var fade_var = "_audio2d_fading_%s" % chain_name
-	var target_vol_var = "_audio2d_target_vol_%s" % chain_name
-	var loop_enabled_var = "_audio2d_loop_enabled_%s" % chain_name
-	var loop_handler_name = "_audio2d_on_finished_%s" % chain_name
+	# Players are tagged with a channel (Sound Name, else the sound file) and
+	# found again by it, so Stop/Pause/Fade Out bricks control the sound a
+	# separate Play brick started. With no Sound Name, Stop/Pause/Fade Out
+	# control every sound this node's audio bricks started.
+	var channel := SoundBusHelper.channel_code(sound_name, sound_file)
+	var control_channel := SoundBusHelper.channel_code(sound_name)
 
 	var member_vars: Array[String] = []
 	var code_lines: Array[String] = []
 
 	member_vars.append("var %s: %s = null" % [player_var, player_class])
-	member_vars.append("var %s: bool = %s" % [loop_enabled_var, "true" if loop else "false"])
-	member_vars.append("")
-	member_vars.append("func %s() -> void:" % loop_handler_name)
-	member_vars.append("\tif %s and %s != null:" % [loop_enabled_var, player_var])
-	member_vars.append("\t\t%s.play()" % player_var)
 
 	var effective_play_mode = play_mode
 	if loop and effective_play_mode in ["restart", "overlap"]:
@@ -212,34 +224,31 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 		lines.append("%s\tpush_warning(\"Audio 2D: Failed to load sound file: %s\")" % [indent, _gd_string(str(sound_file))])
 		return lines
 
+	# Find (or create) this channel's player. The member variable is only a cache.
+	var acquire_lines := func() -> Array[String]:
+		var lines: Array[String] = []
+		lines.append("if not is_instance_valid(%s):" % player_var)
+		lines.append("\t%s = _lb_audio_channel_player(%s) as %s" % [player_var, channel, player_class])
+		lines.append("if %s == null:" % player_var)
+		lines.append("\t%s = _lb_audio_new_player(\"%s\", %s) as %s" % [player_var, player_class, channel, player_class])
+		lines.append_array(stream_setup_lines.call(player_var, "\t"))
+		if not bus_value.is_empty():
+			lines.append("\t%s.bus = %s" % [player_var, bus_value])
+		lines.append("%s.set_meta(\"_lb_audio_loop\", %s)" % [player_var, "true" if loop else "false"])
+		return lines
+
 	match mode:
 		"play":
 			if sound_file.is_empty():
 				code_lines.append("push_warning(\"Audio 2D: No sound file selected — open the brick and pick a file\")")
 			else:
 				code_lines.append("# Audio 2D Actuator - Play")
-				code_lines.append("%s = %s" % [loop_enabled_var, "true" if loop else "false"])
-				code_lines.append("if %s == null:" % player_var)
-				code_lines.append("\t%s = %s.new()" % [player_var, player_class])
-				code_lines.append("\tadd_child(%s)" % player_var)
-				code_lines.append_array(stream_setup_lines.call(player_var, "\t"))
-				if not audio_bus.is_empty():
-					code_lines.append("\t%s.bus = \"%s\"" % [player_var, _gd_string(str(audio_bus))])
-				code_lines.append("\tif %s and not %s.finished.is_connected(%s):" % [loop_enabled_var, player_var, loop_handler_name])
-				code_lines.append("\t\t%s.finished.connect(%s)" % [player_var, loop_handler_name])
-				code_lines.append("\telif not %s and %s.finished.is_connected(%s):" % [loop_enabled_var, player_var, loop_handler_name])
-				code_lines.append("\t\t%s.finished.disconnect(%s)" % [player_var, loop_handler_name])
-
+				code_lines.append_array(acquire_lines.call())
 				code_lines.append("%s.volume_db = %s" % [player_var, volume])
 				if use_pitch_random:
 					code_lines.append("%s.pitch_scale = %s + randf_range(-%s, %s)" % [player_var, pitch, pitch_random, pitch_random])
 				else:
 					code_lines.append("%s.pitch_scale = %s" % [player_var, pitch])
-
-				code_lines.append("if %s and not %s.finished.is_connected(%s):" % [loop_enabled_var, player_var, loop_handler_name])
-				code_lines.append("\t%s.finished.connect(%s)" % [player_var, loop_handler_name])
-				code_lines.append("elif not %s and %s.finished.is_connected(%s):" % [loop_enabled_var, player_var, loop_handler_name])
-				code_lines.append("\t%s.finished.disconnect(%s)" % [player_var, loop_handler_name])
 
 				match effective_play_mode:
 					"restart":
@@ -247,14 +256,11 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 						code_lines.append("%s.play()" % player_var)
 
 					"overlap":
-						code_lines.append("var _ov2d = %s.new()" % player_class)
-						code_lines.append("add_child(_ov2d)")
-						code_lines.append("_ov2d.stream = %s.stream.duplicate(true) if %s.stream else null" % [player_var, player_var])
+						code_lines.append("var _ov2d = _lb_audio_new_player(\"%s\", %s, true)" % [player_class, channel])
+						code_lines.append("_ov2d.stream = %s.stream" % player_var)
 						code_lines.append("_ov2d.volume_db = %s.volume_db" % player_var)
 						code_lines.append("_ov2d.pitch_scale = %s.pitch_scale" % player_var)
-						if not audio_bus.is_empty():
-							code_lines.append("_ov2d.bus = \"%s\"" % _gd_string(str(audio_bus)))
-						code_lines.append("_ov2d.finished.connect(_ov2d.queue_free)")
+						code_lines.append("_ov2d.bus = %s.bus" % player_var)
 						code_lines.append("_ov2d.play()")
 
 					_:
@@ -263,36 +269,20 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 
 		"stop":
 			code_lines.append("# Audio 2D Actuator - Stop")
-			code_lines.append("%s = false" % loop_enabled_var)
-			code_lines.append("if %s and %s.finished.is_connected(%s):" % [player_var, player_var, loop_handler_name])
-			code_lines.append("\t%s.finished.disconnect(%s)" % [player_var, loop_handler_name])
-			code_lines.append("if %s and %s.playing:" % [player_var, player_var])
-			code_lines.append("\t%s.stop()" % player_var)
+			code_lines.append("_lb_audio_stop_channel(%s)" % control_channel)
 
 		"pause":
 			code_lines.append("# Audio 2D Actuator - Pause/Unpause")
-			code_lines.append("if %s:" % player_var)
-			code_lines.append("\t%s.stream_paused = not %s.stream_paused" % [player_var, player_var])
+			code_lines.append("_lb_audio_pause_channel(%s)" % control_channel)
 
 		"fade_in":
-			# Member initializers must stay plain numbers (see _num()).
-			var target_vol_init: String = volume if not _is_number_expression("volume") else "0.0"
-			member_vars.append("var %s: float = %s" % [target_vol_var, target_vol_init])
 			member_vars.append("var %s: bool = false" % fade_var)
 
 			if sound_file.is_empty():
 				code_lines.append("push_warning(\"Audio 2D: No sound file selected — open the brick and pick a file\")")
 			else:
 				code_lines.append("# Audio 2D Actuator - Fade In")
-				code_lines.append("%s = %s" % [loop_enabled_var, "true" if loop else "false"])
-				code_lines.append("if %s == null:" % player_var)
-				code_lines.append("\t%s = %s.new()" % [player_var, player_class])
-				code_lines.append("\tadd_child(%s)" % player_var)
-				code_lines.append_array(stream_setup_lines.call(player_var, "\t"))
-				if not audio_bus.is_empty():
-					code_lines.append("\t%s.bus = \"%s\"" % [player_var, _gd_string(str(audio_bus))])
-				code_lines.append("\tif %s and not %s.finished.is_connected(%s):" % [loop_enabled_var, player_var, loop_handler_name])
-				code_lines.append("\t\t%s.finished.connect(%s)" % [player_var, loop_handler_name])
+				code_lines.append_array(acquire_lines.call())
 
 				if use_pitch_random:
 					code_lines.append("%s.pitch_scale = %s + randf_range(-%s, %s)" % [player_var, pitch, pitch_random, pitch_random])
@@ -310,20 +300,15 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 				code_lines.append("\t_tween.finished.connect(func(): %s = false)" % fade_var)
 
 		"fade_out":
-			member_vars.append("var %s: bool = false" % fade_var)
 			code_lines.append("# Audio 2D Actuator - Fade Out")
-			code_lines.append("%s = false" % loop_enabled_var)
-			code_lines.append("if %s and %s.finished.is_connected(%s):" % [player_var, player_var, loop_handler_name])
-			code_lines.append("\t%s.finished.disconnect(%s)" % [player_var, loop_handler_name])
-			code_lines.append("if %s and %s.playing and not %s:" % [player_var, player_var, fade_var])
-			code_lines.append("\t%s = true" % fade_var)
-			code_lines.append("\tvar _tween = create_tween()")
-			code_lines.append("\t_tween.tween_property(%s, \"volume_db\", -80.0, %s)" % [player_var, fade_duration])
-			code_lines.append("\t_tween.finished.connect(func():")
-			code_lines.append("\t\t%s.stop()" % player_var)
-			code_lines.append("\t\t%s = false)" % fade_var)
+			code_lines.append("_lb_audio_fade_out_channel(%s, %s)" % [control_channel, fade_duration])
 
-	return {
+	var result := {
 		"actuator_code": "\n".join(code_lines),
 		"member_vars": member_vars
 	}
+	var methods: Array[String] = [SoundBusHelper.channel_helper_method()]
+	if not sound_name.is_empty():
+		methods.append(SoundBusHelper.helper_method())
+	result["methods"] = methods
+	return result

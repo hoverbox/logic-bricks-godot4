@@ -38,7 +38,7 @@ func get_property_definitions() -> Array:
 
 func get_tooltip_definitions() -> Dictionary:
 	return {
-		"_description": "Shakes a Node2D by position, rotation, or scale, then returns it to its starting transform.",
+		"_description": "Shakes a Node2D by position, rotation, or scale, then takes the shake back out. The shake is added on top of other movement, so a walking character keeps walking.",
 		"shake_type": "Translate shakes position. Rotate shakes the single 2D rotation axis. Scale shakes X/Y scale.",
 		"target_node_name": "Node2D to shake. Use self for the node running the brick chain, or select another Node2D anywhere in the scene.",
 		"preset": "Fills the shake amount fields with useful starting values. You can edit them afterward.",
@@ -112,63 +112,60 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 func _resolve_object_shake_2d_target_{suffix}(target_name: String) -> Node2D:
 	if target_name.is_empty() or target_name == "self":
 		return self as Node2D
-	var found: Node = null
-	if get_tree().current_scene:
-		found = get_tree().current_scene.find_child(target_name, true, false)
-	if found == null:
-		found = get_tree().root.find_child(target_name, true, false)
-	return found as Node2D
+	return _lb_find_target(target_name) as Node2D
 ''').format({"suffix":suffix}).strip_edges())
 
 	methods.append(('''
 func _run_object_shake_2d_{suffix}(target: Node2D, shake_mode: String, amount: Vector2, rotation_amount_degrees: float) -> void:
 	if not is_instance_valid(target):
 		return
-	var target_key = str(target.get_instance_id()) + ":" + shake_mode
-	var baseline
-	match shake_mode:
-		"rotate": baseline = target.rotation
-		"scale": baseline = target.scale
-		_: baseline = target.position
-	if {baseline_var}.has(target_key):
-		baseline = {baseline_var}[target_key]
-	else:
-		{baseline_var}[target_key] = baseline
-
+	# The shake is layered on top of whatever else moves the node: each step only
+	# applies the CHANGE in shake offset, so a walking body keeps walking and ends
+	# where its own movement took it.
 	if is_instance_valid({tween_var}):
 		{tween_var}.kill()
-	match shake_mode:
-		"rotate": target.rotation = float(baseline)
-		"scale": target.scale = baseline
-		_: target.position = baseline
-
-	{tween_var} = create_tween()
+	for _old_key in {baseline_var}.keys():
+		var _old = {baseline_var}[_old_key]
+		_object_shake_2d_apply_{suffix}(_old["node"], _old["mode"], _old_key, 0.0 if _old["mode"] == "rotate" else Vector2.ZERO)
+	var target_key = str(target.get_instance_id()) + ":" + shake_mode
+	var zero = 0.0 if shake_mode == "rotate" else Vector2.ZERO
+	var keys: Array = [zero]
 	var steps := 8
-	var step_time := 0.035
 	for i in range(steps):
 		var falloff := 1.0 - float(i) / float(steps)
+		if shake_mode == "rotate":
+			keys.append(deg_to_rad(randf_range(-rotation_amount_degrees, rotation_amount_degrees) * falloff))
+		else:
+			keys.append(Vector2(randf_range(-amount.x, amount.x), randf_range(-amount.y, amount.y)) * falloff)
+	keys.append(zero)
+	var step_time := 0.035
+	var step_fn := func(t: float) -> void:
+		var k := clampi(int(floor(t)), 0, keys.size() - 2)
+		_object_shake_2d_apply_{suffix}(target, shake_mode, target_key, lerp(keys[k], keys[k + 1], t - float(k)))
+	var end_fn := func() -> void:
+		_object_shake_2d_apply_{suffix}(target, shake_mode, target_key, zero)
+	{tween_var} = create_tween()
+	{tween_var}.tween_method(step_fn, 0.0, float(keys.size() - 1), step_time * float(keys.size() - 1))
+	{tween_var}.tween_callback(end_fn)
+
+func _object_shake_2d_apply_{suffix}(target, shake_mode: String, target_key: String, off) -> void:
+	var prev = 0.0 if shake_mode == "rotate" else Vector2.ZERO
+	if {baseline_var}.has(target_key):
+		prev = {baseline_var}[target_key]["off"]
+	if is_instance_valid(target):
 		match shake_mode:
-			"rotate":
-				var rot_offset := deg_to_rad(randf_range(-rotation_amount_degrees, rotation_amount_degrees) * falloff)
-				{tween_var}.tween_property(target, "rotation", float(baseline) + rot_offset, step_time)
-			"scale":
-				var scale_offset := Vector2(randf_range(-amount.x, amount.x), randf_range(-amount.y, amount.y)) * falloff
-				{tween_var}.tween_property(target, "scale", baseline + scale_offset, step_time)
-			_:
-				var pos_offset := Vector2(randf_range(-amount.x, amount.x), randf_range(-amount.y, amount.y)) * falloff
-				{tween_var}.tween_property(target, "position", baseline + pos_offset, step_time)
-	match shake_mode:
-		"rotate": {tween_var}.tween_property(target, "rotation", float(baseline), step_time)
-		"scale": {tween_var}.tween_property(target, "scale", baseline as Vector2, step_time)
-		_: {tween_var}.tween_property(target, "position", baseline as Vector2, step_time)
-	{tween_var}.tween_callback(func():
-		if is_instance_valid(target):
-			match shake_mode:
-				"rotate": target.rotation = float(baseline)
-				"scale": target.scale = baseline
-				_: target.position = baseline
+			"rotate": target.rotation += float(off) - float(prev)
+			"scale": target.scale += off - prev
+			_: target.position += off - prev
+	var at_rest: bool = is_zero_approx(float(off)) if shake_mode == "rotate" else (off as Vector2).is_zero_approx()
+	if at_rest or not is_instance_valid(target):
 		{baseline_var}.erase(target_key)
-	)
+	else:
+		var entry := {}
+		entry["node"] = target
+		entry["mode"] = shake_mode
+		entry["off"] = off
+		{baseline_var}[target_key] = entry
 ''').format({"suffix":suffix,"tween_var":tween_var,"baseline_var":baseline_var}).strip_edges())
 
 	var lines: Array[String] = []

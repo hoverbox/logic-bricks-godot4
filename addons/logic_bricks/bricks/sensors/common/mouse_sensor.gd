@@ -5,6 +5,9 @@ extends "res://addons/logic_bricks/core/logic_brick.gd"
 ## Mouse Sensor - Detect mouse input, movement, and hover
 ## Detects mouse buttons, wheel, movement, and object hover
 
+const RUNTIME_CONST := "const LBPointClick = preload(\"res://addons/logic_bricks/runtime/point_click.gd\")"
+
+
 func _init() -> void:
 	super._init()
 	brick_type = BrickType.SENSOR
@@ -19,7 +22,9 @@ func _initialize_properties() -> void:
 		"wheel_direction": "up",        # up, down (for wheel type)
 		"movement_threshold": 0.1,      # Minimum movement to trigger (for movement type)
 		"target_node_name": "self",     # Node to test for Hover Object; self or child node name
-		"check_interval": 0.0           # Hover modes: seconds between checks; 0 = every frame
+		"check_interval": 0.0,          # Hover modes: seconds between checks; 0 = every frame
+		"ignore_ui": true,              # 2D/3D: a click or hover over UI (buttons, panels) doesn't count
+		"store_clicked_object_in": ""   # Button, 2D/3D: optional String variable for the clicked object's name
 	}
 
 
@@ -69,6 +74,19 @@ func get_property_definitions() -> Array:
 			"hint": PROPERTY_HINT_RANGE,
 			"hint_string": "0.0,5.0,0.05",
 			"default": 0.0
+		},
+		{
+			"name": "ignore_ui",
+			"type": TYPE_BOOL,
+			"default": true
+		},
+		{
+			"name": "store_clicked_object_in",
+			"type": TYPE_STRING,
+			"default": "",
+			"variable_picker": true,
+			"variable_types": ["String"],
+			"placeholder": "optional String variable"
 		}
 	]
 
@@ -102,6 +120,10 @@ func get_field_visibility_rules(context_node: Node) -> Dictionary:
 					shown[child] = (detection_type == "hover_object" or detection_type == "hover_any")
 				"area_node_name":
 					shown[child] = false
+				"ignore_ui":
+					shown[child] = detection_type in ["button", "hover_object", "hover_any"] and not context_node is Control
+				"store_clicked_object_in":
+					shown[child] = detection_type == "button" and not context_node is Control
 	return shown
 
 
@@ -132,6 +154,10 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 	var code_lines: Array[String] = []
 	var member_vars: Array[String] = []
 	var extra_methods: Array[String] = []
+	# UI graphs click UI on purpose; only 2D/3D triggers skip clicks over UI.
+	var ignore_ui: bool = bool(properties.get("ignore_ui", true)) and not node is Control
+	if ignore_ui and detection_type in ["button", "hover_object", "hover_any"]:
+		member_vars.append(RUNTIME_CONST)
 
 	match detection_type:
 		"button":
@@ -144,6 +170,19 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 				"middle":
 					button_code = "MOUSE_BUTTON_MIDDLE"
 
+			# Polling Input alone misses a full click (press + release) that happens
+			# between two checks, e.g. a physics-tick chain at a low tick rate. An
+			# _input() latch catches those; polling still covers the normal case.
+			var press_event_var = "_mouse_%s_press_event_%s" % [mouse_button, chain_name]
+			var release_event_var = "_mouse_%s_release_event_%s" % [mouse_button, chain_name]
+			if button_state in ["pressed", "released"]:
+				var latch_var = press_event_var if button_state == "pressed" else release_event_var
+				member_vars.append("var %s: bool = false" % latch_var)
+				var handler_lines: Array[String] = []
+				handler_lines.append("\tif event is InputEventMouseButton and event.button_index == %s and %sevent.pressed:" % [button_code, "" if button_state == "pressed" else "not "])
+				handler_lines.append("\t\t%s = true" % latch_var)
+				extra_methods.append("input_handler::" + "\n".join(handler_lines))
+
 			match button_state:
 				"pressed":
 					# Just pressed - only true for one frame when clicked
@@ -152,9 +191,13 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 
 					code_lines.append("var sensor_active = false")
 					code_lines.append("var _is_pressed = Input.is_mouse_button_pressed(%s)" % button_code)
-					code_lines.append("if _is_pressed and not %s:" % pressed_var)
+					code_lines.append("if (_is_pressed and not %s) or %s:" % [pressed_var, press_event_var])
 					code_lines.append("\tsensor_active = true")
 					code_lines.append("%s = _is_pressed" % pressed_var)
+					code_lines.append("%s = false" % press_event_var)
+					if ignore_ui:
+						code_lines.append("if sensor_active and LBPointClick.mouse_over_ui(get_viewport()):")
+						code_lines.append("\tsensor_active = false  # the click went to the UI")
 				"released":
 					# Just released - only true for one frame when released
 					var pressed_var = "_mouse_%s_was_pressed_%s" % [mouse_button, chain_name]
@@ -162,12 +205,19 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 
 					code_lines.append("var sensor_active = false")
 					code_lines.append("var _is_pressed = Input.is_mouse_button_pressed(%s)" % button_code)
-					code_lines.append("if %s and not _is_pressed:" % pressed_var)
+					code_lines.append("if (%s and not _is_pressed) or %s:" % [pressed_var, release_event_var])
 					code_lines.append("\tsensor_active = true")
 					code_lines.append("%s = _is_pressed" % pressed_var)
+					code_lines.append("%s = false" % release_event_var)
+					if ignore_ui:
+						code_lines.append("if sensor_active and LBPointClick.mouse_over_ui(get_viewport()):")
+						code_lines.append("\tsensor_active = false  # the click went to the UI")
 				"held":
 					# Held - continuously true while button is down
 					code_lines.append("var sensor_active = Input.is_mouse_button_pressed(%s)" % button_code)
+					if ignore_ui:
+						code_lines.append("if sensor_active and LBPointClick.mouse_over_ui(get_viewport()):")
+						code_lines.append("\tsensor_active = false  # the click went to the UI")
 
 		"wheel":
 			# Each wheel sensor contributes handler lines to "input_handlers".
@@ -193,11 +243,19 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 			var movement_var = "_mouse_moved_%s" % chain_name
 			var last_pos_var = "_mouse_last_pos_%s" % chain_name
 
+			var seeded_var = "_mouse_pos_seeded_%s" % chain_name
+
 			member_vars.append("var %s: bool = false" % movement_var)
 			member_vars.append("var %s: Vector2 = Vector2.ZERO" % last_pos_var)
+			member_vars.append("var %s: bool = false" % seeded_var)
 
 			code_lines.append("# Mouse movement detection")
 			code_lines.append("var _current_pos = get_viewport().get_mouse_position()")
+			# First check: start from where the cursor already is, so a still mouse
+			# away from the corner doesn't count as movement at startup.
+			code_lines.append("if not %s:" % seeded_var)
+			code_lines.append("\t%s = _current_pos" % last_pos_var)
+			code_lines.append("\t%s = true" % seeded_var)
 			code_lines.append("var _delta_mouse = _current_pos - %s" % last_pos_var)
 			code_lines.append("var sensor_active = _delta_mouse.length() > %s" % _num("movement_threshold", 0.1))
 			code_lines.append("%s = _current_pos" % last_pos_var)
@@ -209,11 +267,7 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 			if escaped_target.is_empty() or escaped_target == "self":
 				code_lines.append("var _hover_target = self")
 			else:
-				code_lines.append("var _hover_target = get_node_or_null(\"%s\")" % escaped_target)
-				code_lines.append("if _hover_target == null and get_tree().current_scene:")
-				code_lines.append("\t_hover_target = get_tree().current_scene.find_child(\"%s\", true, false)" % escaped_target)
-				code_lines.append("if _hover_target == null:")
-				code_lines.append("\t_hover_target = get_tree().root.find_child(\"%s\", true, false)" % escaped_target)
+				code_lines.append("var _hover_target = _lb_find_target(\"%s\")" % escaped_target)
 
 			if node is Control:
 				code_lines.append("if _hover_target is Control and _hover_target.visible:")
@@ -232,19 +286,14 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 				code_lines.append("\t\t\tsensor_active = true")
 				code_lines.append("\t\t\tbreak")
 			else:
+				# Area3D hotspots count; other areas don't hide solid objects.
 				code_lines.append("if _hover_target:")
-				code_lines.append("\tvar _camera = get_viewport().get_camera_3d()")
-				code_lines.append("\tif _camera:")
-				code_lines.append("\t\tvar _mouse_pos = get_viewport().get_mouse_position()")
-				code_lines.append("\t\tvar _from = _camera.project_ray_origin(_mouse_pos)")
-				code_lines.append("\t\tvar _to = _from + _camera.project_ray_normal(_mouse_pos) * 1000.0")
-				code_lines.append("\t\tvar _space_state = get_world_3d().direct_space_state")
-				code_lines.append("\t\tvar _query = PhysicsRayQueryParameters3D.create(_from, _to)")
-				code_lines.append("\t\tvar _result = _space_state.intersect_ray(_query)")
-				code_lines.append("\t\tif _result:")
-				code_lines.append("\t\t\tvar _hover_collider = _result.collider")
-				code_lines.append("\t\t\tif _hover_collider == _hover_target or _hover_target.is_ancestor_of(_hover_collider):")
-				code_lines.append("\t\t\t\tsensor_active = true")
+				code_lines.append("\tsensor_active = LBPointClick.is_hovering_3d(get_viewport(), get_world_3d(), _hover_target, %s)" % str(ignore_ui).to_lower())
+				if not ignore_ui:
+					member_vars.append(RUNTIME_CONST)
+			if ignore_ui and node is Node2D:
+				code_lines.append("if sensor_active and LBPointClick.mouse_over_ui(get_viewport()):")
+				code_lines.append("\tsensor_active = false  # the mouse is over UI")
 
 		"hover_any":
 			code_lines.append("# Hover over any object detection")
@@ -268,6 +317,30 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 				code_lines.append("\tvar _result = _space_state.intersect_ray(_query)")
 				code_lines.append("\tif _result:")
 				code_lines.append("\t\tsensor_active = true")
+			if ignore_ui:
+				code_lines.append("if sensor_active and LBPointClick.mouse_over_ui(get_viewport()):")
+				code_lines.append("\tsensor_active = false  # the mouse is over UI")
+
+	# Button: remember the name of what was clicked (e.g. "which building did I click?").
+	var store_clicked := str(properties.get("store_clicked_object_in", "")).strip_edges()
+	if detection_type == "button" and not store_clicked.is_empty() and not node is Control:
+		var store_problem := _destination_identifier_problem(store_clicked)
+		if not store_problem.is_empty():
+			code_lines.append("push_warning(\"Mouse trigger: Store Clicked Object In %s\")" % _gd_string(store_problem))
+		elif node is Node2D:
+			code_lines.append("if sensor_active:")
+			code_lines.append("\tvar _click_query = PhysicsPointQueryParameters2D.new()")
+			code_lines.append("\t_click_query.position = get_global_mouse_position()")
+			code_lines.append("\t_click_query.collide_with_areas = true")
+			code_lines.append("\t_click_query.collide_with_bodies = true")
+			code_lines.append("\tvar _click_hits = get_world_2d().direct_space_state.intersect_point(_click_query, 1)")
+			code_lines.append("\t%s = str(_click_hits[0].collider.name) if not _click_hits.is_empty() else \"\"" % store_clicked)
+		else:
+			if not member_vars.has(RUNTIME_CONST):
+				member_vars.append(RUNTIME_CONST)
+			code_lines.append("if sensor_active:")
+			code_lines.append("\tvar _click_hit = LBPointClick.pick_3d(get_viewport(), get_world_3d())")
+			code_lines.append("\t%s = str(LBPointClick.hotspot_owner(_click_hit.collider).name) if not _click_hit.is_empty() and _click_hit.collider is Node else \"\"" % store_clicked)
 
 	if detection_type == "hover_object" or detection_type == "hover_any":
 		var interval_number = _literal_number("check_interval", 0.0)
@@ -295,6 +368,8 @@ func get_tooltip_definitions() -> Dictionary:
 		"button_state": "When to activate: Pressed, Released, or Held.",
 		"wheel_direction": "Which wheel direction to detect.",
 		"movement_threshold": "Minimum mouse movement before the trigger activates.",
-		"target_node_name": "For Hover Object: self, or the name/path of a child node to detect under the mouse. The target or one of its child collision objects must be hit by the ray.",
+		"target_node_name": "For Hover Object: self, or the name/path of a child node to detect under the mouse. The target or one of its child collision objects (a body or an Area3D/Area2D hotspot) must be under the mouse.",
+		"ignore_ui": "2D/3D only: a click or hover while the mouse is over UI (a button, panel, inventory slot or dialog box) doesn't count, so clicking the inventory doesn't also click the object behind it.\nAn invisible layout node covering most of the screen (like a UI scene's full-screen root Control) doesn't count as UI.",
+		"store_clicked_object_in": "Button, 2D/3D: optional String variable that gets the name of the object under the mouse when the trigger fires (\"\" when it hits nothing).\nIn 3D a click on a helper child (StaticBody3D, Area3D, CollisionShape...) reports its parent's name, e.g. \"Barracks\".",
 		"check_interval": "Hover modes: seconds between checks. 0 = check every frame.\nEach hover check casts a ray, so checking less often saves work when many objects use hover; between checks the trigger keeps its last result. 0.05 to 0.1 still feels instant.",
 	}

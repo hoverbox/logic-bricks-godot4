@@ -314,6 +314,82 @@
  },
  {
   "type": "sensor",
+  "name": "Inventory",
+  "cls": "InventorySensor",
+  "domain": "common",
+  "menu_domains": [
+   "2d",
+   "3d",
+   "ui"
+  ],
+  "category": "",
+  "description": "Checks an inventory: has an item, has room, full, empty, a slot clicked, or changed.",
+  "props": [
+   [
+    "inventory_variable",
+    "",
+    "inventory",
+    ""
+   ],
+   [
+    "check",
+    "Has Item,Has Room For,Is Full,Is Empty,Slot Clicked,Changed",
+    "has_item",
+    ""
+   ],
+   [
+    "item",
+    "",
+    "",
+    "Item name (blank = any item)"
+   ],
+   [
+    "amount",
+    "",
+    "1",
+    ""
+   ],
+   [
+    "slots",
+    "",
+    "20",
+    ""
+   ],
+   [
+    "grid_node_name",
+    "",
+    "ItemGrid",
+    "Grid node name"
+   ],
+   [
+    "store_count",
+    "",
+    "",
+    ""
+   ],
+   [
+    "store_slot",
+    "",
+    "",
+    ""
+   ],
+   [
+    "store_item",
+    "",
+    "",
+    ""
+   ],
+   [
+    "item_list",
+    "",
+    "res://item_list.tres",
+    ""
+   ]
+  ],
+  "file": "sensors/common/inventory_sensor.gd"
+ },
+ {
+  "type": "sensor",
   "name": "Mouse",
   "cls": "MouseSensor",
   "domain": "common",
@@ -638,7 +714,7 @@
   "description": "Detects signals sent by a Signal Send Action. Listens for a specific Signal name.",
   "props": [
    [
-    "subject",
+    "signal_name",
     "",
     "",
     ""
@@ -653,6 +729,12 @@
     "response_delay",
     "",
     "0.0",
+    ""
+   ],
+   [
+    "store_value_in",
+    "",
+    "",
     ""
    ]
   ],
@@ -1060,6 +1142,12 @@
     ""
    ],
    [
+    "sound_name",
+    "",
+    "",
+    ""
+   ],
+   [
     "fade_duration",
     "0.1,10.0,0.1",
     "1.0",
@@ -1067,6 +1155,118 @@
    ]
   ],
   "file": "actuators/common/audio_2d_actuator.gd"
+ },
+ {
+  "type": "actuator",
+  "name": "Audio FX",
+  "cls": "AudioFXActuator",
+  "domain": "common",
+  "menu_domains": [
+   "2d",
+   "3d",
+   "ui"
+  ],
+  "category": "Audio",
+  "description": "Add, remove, or clear effects (muffle, reverb, echo, radio...) on a named sound from the 2D Audio, 3D Audio, or Music bricks.",
+  "props": [
+   [
+    "mode",
+    "Add,Remove,Clear All",
+    "add",
+    ""
+   ],
+   [
+    "sound_name",
+    "",
+    "",
+    ""
+   ],
+   [
+    "effect",
+    "Muffle,Reverb,Pitch Shift,Distortion,Echo,Radio,Chorus,Phaser",
+    "muffle",
+    ""
+   ],
+   [
+    "cutoff_hz",
+    "100,20000,10",
+    "800.0",
+    ""
+   ],
+   [
+    "room_size",
+    "0.0,1.0,0.01",
+    "0.8",
+    ""
+   ],
+   [
+    "wet",
+    "0.0,1.0,0.01",
+    "0.4",
+    ""
+   ],
+   [
+    "pitch_scale",
+    "0.25,2.0,0.01",
+    "0.7",
+    ""
+   ],
+   [
+    "drive",
+    "0.0,1.0,0.01",
+    "0.5",
+    ""
+   ],
+   [
+    "delay_ms",
+    "20,1500,10",
+    "300.0",
+    ""
+   ],
+   [
+    "feedback",
+    "0.0,0.9,0.01",
+    "0.4",
+    ""
+   ],
+   [
+    "low_cut_hz",
+    "20,2000,10",
+    "400.0",
+    ""
+   ],
+   [
+    "high_cut_hz",
+    "1000,10000,10",
+    "3000.0",
+    ""
+   ],
+   [
+    "depth",
+    "0.1,4.0,0.01",
+    "0.7",
+    ""
+   ],
+   [
+    "rate_hz",
+    "0.01,10.0,0.01",
+    "0.5",
+    ""
+   ],
+   [
+    "fade_time",
+    "0.0,10.0,0.05",
+    "0.5",
+    ""
+   ],
+   [
+    "keep_after_exit",
+    "",
+    "false",
+    ""
+   ]
+  ],
+  "file": "actuators/common/audio_fx_actuator.gd"
  },
  {
   "type": "actuator",
@@ -1134,6 +1334,12 @@
     ""
    ],
    [
+    "sound_name",
+    "",
+    "",
+    ""
+   ],
+   [
     "fade_duration",
     "0.1,10.0,0.1",
     "1.0",
@@ -1192,6 +1398,12 @@
     ""
    ],
    [
+    "sound_name",
+    "",
+    "",
+    ""
+   ],
+   [
     "persist",
     "",
     "false",
@@ -1245,13 +1457,13 @@
     "camera_node_name",
     "",
     "Camera3D",
-    "Camera3D node name"
+    ""
    ],
    [
     "pivot_node_name",
     "",
     "CameraPivot",
-    "Camera pivot Node3D node name"
+    ""
    ],
    [
     "input_mode",
@@ -1285,13 +1497,13 @@
    ],
    [
     "sensitivity_x",
-    "0.01,5.0,0.01",
+    "",
     "0.3",
     ""
    ],
    [
     "sensitivity_y",
-    "0.01,5.0,0.01",
+    "",
     "0.3",
     ""
    ],
@@ -1321,14 +1533,26 @@
    ],
    [
     "pitch_min",
-    "-90.0,0.0,1.0",
+    "",
     "-60.0",
     ""
    ],
    [
     "pitch_max",
-    "0.0,90.0,1.0",
+    "",
     "30.0",
+    ""
+   ],
+   [
+    "lock_on_framing",
+    "",
+    "false",
+    ""
+   ],
+   [
+    "lock_on_turn_speed",
+    "",
+    "6.0",
     ""
    ],
    [
@@ -1339,7 +1563,7 @@
    ],
    [
     "camera_distance",
-    "0.0,50.0,0.1",
+    "",
     "0.0",
     ""
    ],
@@ -1347,35 +1571,35 @@
     "collision_mask",
     "",
     "1",
-    "1  or  1, 3  or  World"
+    ""
    ],
    [
     "collision_margin",
-    "0.0,2.0,0.01",
+    "",
     "0.2",
     ""
    ],
    [
     "probe_radius",
-    "0.0,1.0,0.01",
+    "",
     "0.25",
     ""
    ],
    [
     "return_smoothing",
-    "0.0,2.0,0.05",
+    "",
     "0.3",
     ""
    ],
    [
     "narrow_obstacle_width",
-    "0.0,5.0,0.1",
+    "",
     "1.0",
     ""
    ],
    [
     "joystick_device",
-    "0,7,1",
+    "",
     "0",
     ""
    ],
@@ -1387,13 +1611,13 @@
    ],
    [
     "joy_deadzone",
-    "0.0,0.9,0.01",
+    "",
     "0.15",
     ""
    ],
    [
     "joy_sensitivity",
-    "10.0,360.0,5.0",
+    "",
     "100.0",
     ""
    ]
@@ -1479,19 +1703,19 @@
    "3d"
   ],
   "category": "Camera",
-  "description": "Smoothly follows this node with the assigned Camera3D, maintaining the camera's initial offset from the target. Position follow: camera tracks the node's position per axis. Rotation follow: camera orbits the node, keeping it in frame. Dead zone: camera only moves once the node exceeds the threshold. Choose the Camera3D by name; it is found anywhere in the current scene.",
+  "description": "Smoothly follows this node with the assigned Camera3D, maintaining the camera's initial offset from the target.  Position follow: camera tracks the node's position per axis. Rotation follow: camera orbits the node, keeping it in frame. Dead zone: camera only moves once the node exceeds the threshold.  Choose the Camera3D by name; it is found anywhere in the current scene.",
   "props": [
    [
     "camera_node_name",
     "",
     "Camera3D",
-    "Camera3D node name"
+    ""
    ],
    [
     "target_node_name",
     "",
     "",
-    "Node3D to follow"
+    ""
    ],
    [
     "positioning",
@@ -1501,7 +1725,7 @@
    ],
    [
     "position_offset_amount",
-    "0.0,1000.0,0.1",
+    "",
     "3.0",
     ""
    ],
@@ -1551,7 +1775,7 @@
     "rotation_source_node_name",
     "",
     "",
-    "Rotation source node name (blank = self)"
+    ""
    ],
    [
     "follow_rot_x",
@@ -1575,6 +1799,12 @@
     "rotation_speed",
     "",
     "5.0",
+    ""
+   ],
+   [
+    "frame_lock_on_target",
+    "",
+    "false",
     ""
    ]
   ],
@@ -1644,541 +1874,67 @@
  },
  {
   "type": "actuator",
-  "name": "Light",
-  "cls": "LightActuator",
-  "domain": "3d",
+  "name": "Dialog",
+  "cls": "DialogActuator",
+  "domain": "common",
   "menu_domains": [
-   "3d"
+   "2d",
+   "3d",
+   "ui"
   ],
-  "category": "Environment",
-  "description": "Control a light node's properties and apply animated FX effects. Leave Target Light blank to affect this node, or enter another light node name.",
+  "category": "Dialog",
+  "description": "Plays a conversation one line at a time in one or more dialog boxes, with optional player responses.",
   "props": [
    [
-    "target_node_name",
+    "lines",
     "",
-    "",
-    "blank = self, or light node name"
-   ],
-   [
-    "light_type",
-    "OmniLight3D,SpotLight3D,DirectionalLight3D",
-    "omni",
+    "[]",
     ""
    ],
    [
-    "set_color",
+    "typewriter",
     "",
     "false",
     ""
    ],
    [
-    "color",
+    "letters_per_second",
     "",
-    "Color(1, 1, 1, 1)",
+    "40.0",
     ""
    ],
    [
-    "set_energy",
-    "",
-    "false",
-    ""
-   ],
-   [
-    "energy",
-    "0.0,16.0,0.01",
-    "1.0",
-    ""
-   ],
-   [
-    "set_indirect_energy",
-    "",
-    "false",
-    ""
-   ],
-   [
-    "indirect_energy",
-    "0.0,16.0,0.01",
-    "1.0",
-    ""
-   ],
-   [
-    "set_specular",
-    "",
-    "false",
-    ""
-   ],
-   [
-    "specular",
-    "0.0,1.0,0.01",
-    "0.5",
-    ""
-   ],
-   [
-    "set_shadow",
-    "",
-    "false",
-    ""
-   ],
-   [
-    "shadow_enabled",
-    "",
-    "false",
-    ""
-   ],
-   [
-    "set_visible",
-    "",
-    "false",
-    ""
-   ],
-   [
-    "light_visible",
+    "hide_other_boxes",
     "",
     "true",
     ""
    ],
    [
-    "set_range",
+    "hide_boxes_at_end",
     "",
-    "false",
+    "true",
     ""
    ],
    [
-    "light_range",
-    "0.0,100.0,0.1",
-    "10.0",
-    ""
-   ],
-   [
-    "set_spot_angle",
+    "restart_at_end",
     "",
-    "false",
+    "true",
     ""
    ],
    [
-    "spot_angle",
-    "0.1,90.0,0.1",
-    "45.0",
-    ""
-   ],
-   [
-    "set_spot_attenuation",
+    "send_signal_at_end",
     "",
-    "false",
-    ""
+    "",
+    "Signal name (optional)"
    ],
    [
-    "spot_attenuation",
-    "0.0,8.0,0.01",
-    "1.0",
-    ""
-   ],
-   [
-    "fx",
-    "Normal,Flicker,Strobe,Pulse,Fade In,Fade Out",
-    "normal",
-    ""
-   ],
-   [
-    "flicker_normal_energy",
-    "0.0,16.0,0.01",
-    "1.0",
-    ""
-   ],
-   [
-    "flicker_min",
-    "0.0,16.0,0.01",
-    "0.0",
-    ""
-   ],
-   [
-    "flicker_max",
-    "0.0,16.0,0.01",
-    "0.8",
-    ""
-   ],
-   [
-    "flicker_idle_min",
-    "0.0,30.0,0.1",
-    "1.0",
-    ""
-   ],
-   [
-    "flicker_idle_max",
-    "0.0,30.0,0.1",
-    "4.0",
-    ""
-   ],
-   [
-    "flicker_burst_duration",
-    "0.05,5.0,0.05",
-    "0.3",
-    ""
-   ],
-   [
-    "strobe_frequency",
-    "0.1,60.0,0.1",
-    "10.0",
-    ""
-   ],
-   [
-    "strobe_on_energy",
-    "0.0,16.0,0.01",
-    "1.0",
-    ""
-   ],
-   [
-    "strobe_off_energy",
-    "0.0,16.0,0.01",
-    "0.0",
-    ""
-   ],
-   [
-    "pulse_min",
-    "0.0,16.0,0.01",
-    "0.2",
-    ""
-   ],
-   [
-    "pulse_max",
-    "0.0,16.0,0.01",
-    "1.0",
-    ""
-   ],
-   [
-    "pulse_speed",
-    "0.1,20.0,0.1",
-    "2.0",
-    ""
-   ],
-   [
-    "fade_target",
-    "0.0,16.0,0.01",
-    "1.0",
-    ""
-   ],
-   [
-    "fade_speed",
-    "0.1,20.0,0.1",
-    "2.0",
+    "set_true_at_end",
+    "",
+    "",
     ""
    ]
   ],
-  "file": "actuators/3d/light_actuator.gd"
- },
- {
-  "type": "actuator",
-  "name": "World Environment",
-  "cls": "EnvironmentActuator",
-  "domain": "3d",
-  "menu_domains": [
-   "3d"
-  ],
-  "category": "Environment",
-  "description": "Modifies WorldEnvironment properties at runtime. Choose the WorldEnvironment by name; it is found anywhere in the current scene. All value fields accept a number or a variable name / expression.",
-  "props": [
-   [
-    "environment_node_name",
-    "",
-    "WorldEnvironment",
-    "WorldEnvironment node name"
-   ],
-   [
-    "fog_enabled",
-    "",
-    "false",
-    ""
-   ],
-   [
-    "fog_density",
-    "",
-    "0.01",
-    ""
-   ],
-   [
-    "fog_light_color",
-    "",
-    "Color(0.518, 0.553, 0.608, 1)",
-    ""
-   ],
-   [
-    "fog_light_energy",
-    "",
-    "1.0",
-    ""
-   ],
-   [
-    "fog_sun_scatter",
-    "",
-    "0.0",
-    ""
-   ],
-   [
-    "fog_height",
-    "",
-    "0.0",
-    ""
-   ],
-   [
-    "fog_height_density",
-    "",
-    "0.0",
-    ""
-   ],
-   [
-    "fog_aerial_perspective",
-    "",
-    "0.0",
-    ""
-   ],
-   [
-    "fog_sky_affect",
-    "",
-    "1.0",
-    ""
-   ],
-   [
-    "glow_enabled",
-    "",
-    "false",
-    ""
-   ],
-   [
-    "glow_level_1",
-    "",
-    "0.0",
-    ""
-   ],
-   [
-    "glow_level_2",
-    "",
-    "0.0",
-    ""
-   ],
-   [
-    "glow_level_3",
-    "",
-    "1.0",
-    ""
-   ],
-   [
-    "glow_level_4",
-    "",
-    "0.0",
-    ""
-   ],
-   [
-    "glow_level_5",
-    "",
-    "1.0",
-    ""
-   ],
-   [
-    "glow_level_6",
-    "",
-    "0.0",
-    ""
-   ],
-   [
-    "glow_level_7",
-    "",
-    "0.0",
-    ""
-   ],
-   [
-    "glow_normalized",
-    "",
-    "false",
-    ""
-   ],
-   [
-    "glow_intensity",
-    "",
-    "0.8",
-    ""
-   ],
-   [
-    "glow_strength",
-    "",
-    "1.0",
-    ""
-   ],
-   [
-    "glow_mix",
-    "",
-    "0.05",
-    ""
-   ],
-   [
-    "glow_bloom",
-    "",
-    "0.0",
-    ""
-   ],
-   [
-    "glow_blend_mode",
-    "Additive,Screen,Softlight,Replace,Mix",
-    "2",
-    ""
-   ],
-   [
-    "glow_hdr_luminance_cap",
-    "",
-    "12.0",
-    ""
-   ],
-   [
-    "glow_hdr_threshold",
-    "",
-    "1.0",
-    ""
-   ],
-   [
-    "glow_hdr_scale",
-    "",
-    "2.0",
-    ""
-   ],
-   [
-    "glow_map_strength",
-    "",
-    "0.8",
-    ""
-   ],
-   [
-    "ssao_enabled",
-    "",
-    "false",
-    ""
-   ],
-   [
-    "ssao_radius",
-    "",
-    "1.0",
-    ""
-   ],
-   [
-    "ssao_intensity",
-    "",
-    "2.0",
-    ""
-   ],
-   [
-    "ssao_power",
-    "",
-    "1.5",
-    ""
-   ],
-   [
-    "ssao_detail",
-    "",
-    "0.5",
-    ""
-   ],
-   [
-    "ssao_horizon",
-    "",
-    "0.06",
-    ""
-   ],
-   [
-    "ssao_sharpness",
-    "",
-    "0.98",
-    ""
-   ],
-   [
-    "ssao_light_affect",
-    "",
-    "0.0",
-    ""
-   ],
-   [
-    "ssil_enabled",
-    "",
-    "false",
-    ""
-   ],
-   [
-    "ssil_radius",
-    "",
-    "5.0",
-    ""
-   ],
-   [
-    "ssil_intensity",
-    "",
-    "1.0",
-    ""
-   ],
-   [
-    "ssil_sharpness",
-    "",
-    "0.98",
-    ""
-   ],
-   [
-    "ssil_normal_rejection",
-    "",
-    "1.0",
-    ""
-   ],
-   [
-    "tonemap_mode",
-    "Linear,Reinhardt,Filmic,ACES",
-    "0",
-    ""
-   ],
-   [
-    "tonemap_exposure",
-    "",
-    "1.0",
-    ""
-   ],
-   [
-    "tonemap_white",
-    "",
-    "1.0",
-    ""
-   ],
-   [
-    "adjustment_enabled",
-    "",
-    "false",
-    ""
-   ],
-   [
-    "adjustment_brightness",
-    "",
-    "1.0",
-    ""
-   ],
-   [
-    "adjustment_contrast",
-    "",
-    "1.0",
-    ""
-   ],
-   [
-    "adjustment_saturation",
-    "",
-    "1.0",
-    ""
-   ],
-   [
-    "transition",
-    "",
-    "false",
-    ""
-   ],
-   [
-    "transition_speed",
-    "",
-    "1.0",
-    ""
-   ]
-  ],
-  "file": "actuators/3d/environment_actuator.gd"
+  "file": "actuators/common/dialog_actuator.gd"
  },
  {
   "type": "actuator",
@@ -2267,7 +2023,7 @@
    "3d"
   ],
   "category": "Game",
-  "description": "Saves or loads game state to/from a JSON file. Three scopes — no custom save()/load() methods needed on any node. • This Node: saves the node this brick is on • Target Node: saves a specific node found by name • Group: saves every node in a named group",
+  "description": "Saves or loads game state to/from a JSON file. Four scopes — no custom save()/load() methods needed on any node. • This Node: saves the node this brick is on • Target Node: saves a specific node found by name • Group: saves every node in a named group • Global Variables: saves the whole game's progress (global variables, remembered objects and flags, current scene)",
   "props": [
    [
     "mode",
@@ -2277,7 +2033,7 @@
    ],
    [
     "scope",
-    "This Node,Target Node,Group",
+    "This Node,Target Node,Group,Global Variables",
     "this_node",
     ""
    ],
@@ -2285,13 +2041,13 @@
     "target_node_name",
     "",
     "",
-    "Node name"
+    ""
    ],
    [
     "target_group",
     "",
     "",
-    "save"
+    ""
    ],
    [
     "slot",
@@ -2303,7 +2059,7 @@
     "save_path",
     "",
     "",
-    "e.g. user://saves/mysave.json"
+    ""
    ],
    [
     "save_position",
@@ -2319,6 +2075,12 @@
    ],
    [
     "save_variables",
+    "",
+    "true",
+    ""
+   ],
+   [
+    "go_to_saved_scene",
     "",
     "true",
     ""
@@ -2346,13 +2108,19 @@
    ],
    [
     "scene_path",
-    "*.tscn,*.scn",
+    "",
+    "",
+    ""
+   ],
+   [
+    "entry_point",
+    "",
     "",
     ""
    ],
    [
     "delay",
-    "0.0,60.0,0.1,or_greater",
+    "",
     "0.0",
     ""
    ]
@@ -2673,6 +2441,82 @@
  },
  {
   "type": "actuator",
+  "name": "Inventory",
+  "cls": "InventoryActuator",
+  "domain": "common",
+  "menu_domains": [
+   "2d",
+   "3d",
+   "ui"
+  ],
+  "category": "Inventory",
+  "description": "Adds, removes or moves items in an inventory, or shows it in a grid of slots.",
+  "props": [
+   [
+    "inventory_variable",
+    "",
+    "inventory",
+    ""
+   ],
+   [
+    "action",
+    "Add Item,Remove Item,Show In Grid,Use Clicked Slot,Move Slot,Clear",
+    "add_item",
+    ""
+   ],
+   [
+    "item",
+    "",
+    "",
+    "Item name, e.g. Coin"
+   ],
+   [
+    "amount",
+    "",
+    "1",
+    ""
+   ],
+   [
+    "slots",
+    "",
+    "20",
+    ""
+   ],
+   [
+    "from_slot",
+    "",
+    "1",
+    ""
+   ],
+   [
+    "to_slot",
+    "",
+    "2",
+    ""
+   ],
+   [
+    "grid_node_name",
+    "",
+    "ItemGrid",
+    "Grid node name"
+   ],
+   [
+    "store_used_item",
+    "",
+    "",
+    ""
+   ],
+   [
+    "item_list",
+    "",
+    "res://item_list.tres",
+    ""
+   ]
+  ],
+  "file": "actuators/common/inventory_actuator.gd"
+ },
+ {
+  "type": "actuator",
   "name": "Get Variable",
   "cls": "GetVariableActuator",
   "domain": "common",
@@ -2891,10 +2735,34 @@
    "ui"
   ],
   "category": "Logic",
-  "description": "Sends a named signal to other nodes. Receiving nodes need a Signal Receive Trigger with a matching Signal name.",
+  "description": "Sends a named signal, with an optional value, to other nodes. Receiving nodes need a Signal Receive Trigger with a matching Signal name.",
   "props": [
    [
-    "subject",
+    "signal_name",
+    "",
+    "",
+    ""
+   ],
+   [
+    "send_to",
+    "Everyone,Group,Node Name,Last Collided Object,Lock-On Target,Reply To Sender",
+    "everyone",
+    ""
+   ],
+   [
+    "target_group",
+    "",
+    "",
+    ""
+   ],
+   [
+    "target_name",
+    "",
+    "",
+    ""
+   ],
+   [
+    "value",
     "",
     "",
     ""
@@ -2989,31 +2857,31 @@
     "target_node_name",
     "",
     "MeshInstance3D",
-    "Node3D node name"
+    ""
    ],
    [
     "forward_action",
     "",
     "",
-    "Input Map action"
+    ""
    ],
    [
     "backward_action",
     "",
     "",
-    "Input Map action"
+    ""
    ],
    [
     "left_action",
     "",
     "",
-    "Input Map action"
+    ""
    ],
    [
     "right_action",
     "",
     "",
-    "Input Map action"
+    ""
    ],
    [
     "forward_axis",
@@ -3037,7 +2905,13 @@
     "camera_name",
     "",
     "",
-    "Optional camera node name"
+    ""
+   ],
+   [
+    "pause_while_locked_on",
+    "",
+    "true",
+    ""
    ]
   ],
   "file": "actuators/3d/look_at_input_actuator.gd"
@@ -3344,6 +3218,18 @@
     "",
     "false",
     ""
+   ],
+   [
+    "use_navigation",
+    "",
+    "false",
+    ""
+   ],
+   [
+    "navigation_agent_node_name",
+    "",
+    "NavigationAgent3D",
+    "NavigationAgent3D node name"
    ]
   ],
   "file": "actuators/3d/waypoint_path_actuator.gd"
@@ -3429,7 +3315,7 @@
   "props": [
    [
     "target_mode",
-    "Node Name,Group",
+    "Node Name,Group,Lock-On Target",
     "node_name",
     ""
    ],
@@ -3453,7 +3339,7 @@
    ],
    [
     "speed",
-    "0.0,360.0,0.1",
+    "",
     "5.0",
     ""
    ],
@@ -3465,13 +3351,13 @@
    ],
    [
     "clamp_x_min",
-    "-180.0,0.0,0.1",
+    "",
     "-45.0",
     ""
    ],
    [
     "clamp_x_max",
-    "0.0,180.0,0.1",
+    "",
     "45.0",
     ""
    ]
@@ -3677,11 +3563,11 @@
     "target_node_name",
     "",
     "Target",
-    "Target Node3D node name"
+    ""
    ],
    [
     "mode",
-    "Target Node,Coordinates,Vector Variable",
+    "Target Node,Coordinates,Vector Variable,Scene Entry Point",
     "target_node",
     ""
    ],
@@ -3713,6 +3599,24 @@
     "copy_rotation",
     "",
     "false",
+    ""
+   ],
+   [
+    "facing_node",
+    "",
+    "",
+    ""
+   ],
+   [
+    "forward_axis",
+    "-Z (Godot Default),+Z,+X,-X",
+    "-z",
+    ""
+   ],
+   [
+    "move_camera",
+    "",
+    "true",
     ""
    ]
   ],
@@ -3908,7 +3812,7 @@
  },
  {
   "type": "actuator",
-  "name": "Node Properties",
+  "name": "Inspector Properties",
   "cls": "PropertyActuator",
   "domain": "common",
   "menu_domains": [
@@ -4852,7 +4756,7 @@
    "2d"
   ],
   "category": "",
-  "description": "Detects collisions via an Area2D node. Leave Area Node Name blank when these Logic Bricks are attached directly to the Area2D. Otherwise, enter the node name (not the full path).",
+  "description": "Detects collisions via an Area2D node.  Leave Area Node Name blank when these Logic Bricks are attached directly to the Area2D. Otherwise, enter the node name (not the full path).",
   "props": [
    [
     "area_node_name",
@@ -5402,7 +5306,7 @@
    "2d"
   ],
   "category": "Game",
-  "description": "Saves or restores 2D gameplay state for checkpoints and simple save systems.",
+  "description": "Saves or restores 2D gameplay state for checkpoints and simple save systems. Global Variables scope saves the whole game's progress: every global variable, everything marked with Remember, and the current scene (user://saves/<slot>_progress.json).",
   "props": [
    [
     "mode",
@@ -5412,7 +5316,7 @@
    ],
    [
     "scope",
-    "This Node,Target Node,Group",
+    "This Node,Target Node,Group,Global Variables",
     "this_node",
     ""
    ],
@@ -5420,13 +5324,13 @@
     "target_node_name",
     "",
     "",
-    "Node name"
+    ""
    ],
    [
     "target_group",
     "",
     "",
-    "save"
+    ""
    ],
    [
     "slot",
@@ -5456,6 +5360,12 @@
     "restore_velocity",
     "",
     "false",
+    ""
+   ],
+   [
+    "go_to_saved_scene",
+    "",
+    "true",
     ""
    ]
   ],
@@ -6214,11 +6124,11 @@
     "target_node_name",
     "",
     "Target",
-    "Target Node2D node name"
+    ""
    ],
    [
     "mode",
-    "Target Node,Coordinates,Vector Variable",
+    "Target Node,Coordinates,Vector Variable,Scene Entry Point",
     "target_node",
     ""
    ],
@@ -6242,6 +6152,12 @@
    ],
    [
     "clear_velocity",
+    "",
+    "true",
+    ""
+   ],
+   [
+    "move_camera",
     "",
     "true",
     ""
@@ -7388,5 +7304,359 @@
    ]
   ],
   "file": "actuators/ui/window_actuator.gd"
+ },
+ {
+  "type": "actuator",
+  "name": "Remember",
+  "cls": "RememberActuator",
+  "domain": "common",
+  "menu_domains": [
+   "3d",
+   "2d",
+   "ui"
+  ],
+  "category": "Game",
+  "description": "Marks this object, or a named flag, as done. It stays done when the player leaves the scene and comes back. Use the Remembered trigger to react to it (for example, an opened chest starts open). Save / Load with the Global Variables scope saves it.",
+  "props": [
+   [
+    "action",
+    "Remember,Forget,Forget Everything",
+    "remember",
+    ""
+   ],
+   [
+    "what",
+    "This Object,Named Flag",
+    "this_object",
+    ""
+   ],
+   [
+    "flag_name",
+    "",
+    "",
+    ""
+   ]
+  ],
+  "file": "actuators/common/remember_actuator.gd"
+ },
+ {
+  "type": "sensor",
+  "name": "Remembered",
+  "cls": "RememberedSensor",
+  "domain": "common",
+  "menu_domains": [
+   "3d",
+   "2d",
+   "ui"
+  ],
+  "category": "",
+  "description": "Fires when this object, or a named flag, was marked by the Remember action, even on an earlier visit to this scene. Example: an opened chest uses Remembered to start open when the player comes back.",
+  "props": [
+   [
+    "what",
+    "This Object,Named Flag",
+    "this_object",
+    ""
+   ],
+   [
+    "flag_name",
+    "",
+    "",
+    ""
+   ],
+   [
+    "fire_once",
+    "",
+    "true",
+    ""
+   ]
+  ],
+  "file": "sensors/common/remembered_sensor.gd"
+ },
+ {
+  "type": "actuator",
+  "name": "Knockback",
+  "cls": "KnockbackActuator",
+  "domain": "3d",
+  "menu_domains": [
+   "3d"
+  ],
+  "category": "Physics",
+  "description": "Pushes this object away from whatever hit it. The push slows to a stop over Duration and stops at walls. Works on top of Character Physics and movement actions. A RigidBody gets one impulse instead. Typical use: Collision (enemy) -> Knockback + lose a heart.",
+  "props": [
+   [
+    "away_from",
+    "Last Collided Object,Signal Sender,Nearest In Group,Node Name,Backward,Direction",
+    "last_collided_object",
+    ""
+   ],
+   [
+    "group_name",
+    "",
+    "",
+    ""
+   ],
+   [
+    "node_name",
+    "",
+    "",
+    ""
+   ],
+   [
+    "x",
+    "",
+    "0.0",
+    ""
+   ],
+   [
+    "y",
+    "",
+    "0.0",
+    ""
+   ],
+   [
+    "z",
+    "",
+    "1.0",
+    ""
+   ],
+   [
+    "strength",
+    "",
+    "8.0",
+    ""
+   ],
+   [
+    "duration",
+    "",
+    "0.25",
+    ""
+   ],
+   [
+    "lift",
+    "",
+    "0.0",
+    ""
+   ]
+  ],
+  "file": "actuators/3d/knockback_actuator.gd"
+ },
+ {
+  "type": "actuator",
+  "name": "Knockback 2D",
+  "cls": "Knockback2DActuator",
+  "domain": "2d",
+  "menu_domains": [
+   "2d"
+  ],
+  "category": "Physics",
+  "description": "Pushes this object away from whatever hit it. The push slows to a stop over Duration and stops at walls. Works on top of Character Physics and movement actions. A RigidBody gets one impulse instead. Typical use: Collision (enemy) -> Knockback + lose a heart.",
+  "props": [
+   [
+    "away_from",
+    "Last Collided Object,Signal Sender,Nearest In Group,Node Name,Backward,Direction",
+    "last_collided_object",
+    ""
+   ],
+   [
+    "group_name",
+    "",
+    "",
+    ""
+   ],
+   [
+    "node_name",
+    "",
+    "",
+    ""
+   ],
+   [
+    "x",
+    "",
+    "-1.0",
+    ""
+   ],
+   [
+    "y",
+    "",
+    "0.0",
+    ""
+   ],
+   [
+    "strength",
+    "",
+    "400.0",
+    ""
+   ],
+   [
+    "duration",
+    "",
+    "0.25",
+    ""
+   ],
+   [
+    "lift",
+    "",
+    "0.0",
+    ""
+   ]
+  ],
+  "file": "actuators/2d/knockback_2d_actuator.gd"
+ },
+ {
+  "type": "actuator",
+  "name": "Lock-On",
+  "cls": "LockOnActuator",
+  "domain": "3d",
+  "menu_domains": [
+   "3d"
+  ],
+  "category": "Motion",
+  "description": "Z-targeting. Lock on to the nearest enemy, switch targets, or let go. While locked, this node (or its Facing Node) turns toward the target, and a marker can float over it. Use the target with Signal Send > Lock-On Target, Rotate Towards > Lock-On Target, and the cameras' Lock-On Framing. Typical use: Input Map (Just Pressed) -> Lock-On (Toggle).",
+  "props": [
+   [
+    "action",
+    "Toggle,Lock Nearest,Next Target,Release",
+    "toggle",
+    ""
+   ],
+   [
+    "target_group",
+    "",
+    "enemies",
+    ""
+   ],
+   [
+    "range",
+    "",
+    "12.0",
+    ""
+   ],
+   [
+    "release_distance",
+    "",
+    "18.0",
+    ""
+   ],
+   [
+    "facing_node",
+    "",
+    "",
+    ""
+   ],
+   [
+    "forward_axis",
+    "-Z (Godot Default),+Z,+X,-X",
+    "-z",
+    ""
+   ],
+   [
+    "turn_speed",
+    "",
+    "10.0",
+    ""
+   ],
+   [
+    "marker_node",
+    "",
+    "",
+    ""
+   ],
+   [
+    "marker_height",
+    "",
+    "2.2",
+    ""
+   ]
+  ],
+  "file": "actuators/3d/lock_on_actuator.gd"
+ },
+ {
+  "type": "sensor",
+  "name": "Lock-On",
+  "cls": "LockOnSensor",
+  "domain": "3d",
+  "menu_domains": [
+   "3d"
+  ],
+  "category": "",
+  "description": "Checks this node's Lock-On target (set by the Lock-On action).",
+  "props": [
+   [
+    "check",
+    "Is Locked On,Not Locked On,Just Locked On,Lost Target",
+    "is_locked_on",
+    ""
+   ],
+   [
+    "store_target_name_in",
+    "",
+    "",
+    ""
+   ]
+  ],
+  "file": "sensors/3d/lock_on_sensor.gd"
+ },
+ {
+  "type": "sensor",
+  "name": "Interact",
+  "cls": "InteractSensor",
+  "domain": "3d",
+  "menu_domains": [
+   "3d"
+  ],
+  "category": "",
+  "description": "Put this on the object the player interacts with (chest, NPC, sign, lever). Fires when the player is in Range, facing it, and presses the action. If several objects are in reach, only the closest one the player faces fires, and only its prompt shows.",
+  "props": [
+   [
+    "action_name",
+    "",
+    "interact",
+    ""
+   ],
+   [
+    "fire_when",
+    "Pressed,In Reach",
+    "pressed",
+    ""
+   ],
+   [
+    "player_group",
+    "",
+    "player",
+    ""
+   ],
+   [
+    "range",
+    "",
+    "2.0",
+    ""
+   ],
+   [
+    "max_angle",
+    "",
+    "70.0",
+    ""
+   ],
+   [
+    "player_facing_node",
+    "",
+    "",
+    ""
+   ],
+   [
+    "facing_axis",
+    "-Z (Godot Default),+Z,+X,-X",
+    "-z",
+    ""
+   ],
+   [
+    "prompt_node",
+    "",
+    "",
+    ""
+   ]
+  ],
+  "file": "sensors/3d/interact_sensor.gd"
  }
 ]

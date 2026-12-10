@@ -31,7 +31,6 @@ func _initialize_properties() -> void:
 		"x": "0.0",
 		"y": "0.0",
 		"space": "local",
-		"call_move_and_slide": false,
 	}
 
 func apply_context_defaults(node: Node) -> void:
@@ -101,10 +100,7 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 	else:
 		var escaped_target_name = _gd_string(target_name)
 		code_lines.append("var _motion2d_name_%s = \"%s\"" % [label, escaped_target_name])
-		code_lines.append("if %s == null or %s.name != _motion2d_name_%s:" % [target_var, target_var, label])
-		code_lines.append("\t%s = find_child(_motion2d_name_%s, true, false)" % [target_var, label])
-		code_lines.append("\tif %s == null and get_tree().current_scene:" % target_var)
-		code_lines.append("\t\t%s = get_tree().current_scene.find_child(_motion2d_name_%s, true, false)" % [target_var, label])
+		code_lines.append("%s = _lb_find_target(_motion2d_name_%s)" % [target_var, label])
 		code_lines.append("if not (%s is Node2D):" % target_var)
 		code_lines.append("\tpush_warning(\"Motion 2D target is missing or is not Node2D\")")
 		code_lines.append("else:")
@@ -115,7 +111,9 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 		var vec_expr = "Vector2(%s, %s)" % [x_expr, y_expr]
 		if movement_method == "translate":
 			if space == "local":
-				code_lines.append("\t%s.translate((%s) * _delta)" % [target_var, vec_expr])
+				# Local: the direction turns with the target (Node2D.translate() moves
+				# in parent space and would ignore the target's rotation).
+				code_lines.append("\t%s.position += (%s).rotated(%s.rotation) * _delta" % [target_var, vec_expr, target_var])
 			else:
 				code_lines.append("\t%s.global_position += (%s) * _delta" % [target_var, vec_expr])
 		elif movement_method == "position":
@@ -129,8 +127,13 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 			if use_self:
 				if space == "local":
 					code_lines.append("\t\t_motion2d_vec_%s = _motion2d_vec_%s.rotated(rotation)" % [label, label])
-				code_lines.append("\t\t_logic_brick_character_2d_motion_active = true")
-				code_lines.append("\t\t_logic_brick_character_2d_target_velocity += _motion2d_vec_%s" % label)
+				# Character 2D Physics consumes the request; without it, move directly.
+				code_lines.append("\t\tif has_meta(\"_lb_character_2d_physics\"):")
+				code_lines.append("\t\t\t_logic_brick_character_2d_motion_active = true")
+				code_lines.append("\t\t\t_logic_brick_character_2d_target_velocity += _motion2d_vec_%s" % label)
+				code_lines.append("\t\telse:")
+				code_lines.append("\t\t\tvelocity = _motion2d_vec_%s" % label)
+				code_lines.append("\t\t\tmove_and_slide()")
 			else:
 				code_lines.append("\t\tif %s == self:" % target_var)
 				if space == "local":
@@ -138,10 +141,19 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 				code_lines.append("\t\t\t_logic_brick_character_2d_motion_active = true")
 				code_lines.append("\t\t\t_logic_brick_character_2d_target_velocity += _motion2d_vec_%s" % label)
 				code_lines.append("\t\telse:")
-				code_lines.append("\t\t\t%s.velocity = _motion2d_vec_%s" % [target_var, label])
+				if space == "local":
+					code_lines.append("\t\t\t_motion2d_vec_%s = _motion2d_vec_%s.rotated(%s.rotation)" % [label, label, target_var])
+				# Another CharacterBody2D: hand the request to its Character 2D Physics
+				# when it has one, otherwise move it here (velocity alone moves nothing).
+				code_lines.append("\t\t\tif %s.has_meta(\"_lb_character_2d_physics\"):" % target_var)
+				code_lines.append("\t\t\t\t%s.set(\"_logic_brick_character_2d_external_active\", true)" % target_var)
+				code_lines.append("\t\t\t\t%s.set(\"_logic_brick_character_2d_external_velocity\", %s.get(\"_logic_brick_character_2d_external_velocity\") + _motion2d_vec_%s)" % [target_var, target_var, label])
+				code_lines.append("\t\t\telse:")
+				code_lines.append("\t\t\t\t%s.velocity = _motion2d_vec_%s" % [target_var, label])
+				code_lines.append("\t\t\t\t%s.move_and_slide()" % target_var)
 			code_lines.append("\telse:")
 			if space == "local":
-				code_lines.append("\t\t%s.translate(_motion2d_vec_%s * _delta)" % [target_var, label])
+				code_lines.append("\t\t%s.position += _motion2d_vec_%s.rotated(%s.rotation) * _delta" % [target_var, label, target_var])
 			else:
 				code_lines.append("\t\t%s.global_position += _motion2d_vec_%s * _delta" % [target_var, label])
 

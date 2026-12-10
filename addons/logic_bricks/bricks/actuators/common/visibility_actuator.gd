@@ -59,14 +59,15 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 	var code_lines: Array[String] = []
 
 	member_vars.append("var %s: Node = null" % vis_var)
-	_append_find_node_helpers(member_vars)
+	_append_local_first_find_helper(member_vars)
 
 	code_lines.append("# Visibility Actuator")
 	code_lines.append("var _target_name_%s = \"%s\"" % [label, _gd_string(target_node_name)])
 	code_lines.append("if _target_name_%s.strip_edges().to_lower() == \"self\":" % label)
 	code_lines.append("\t%s = self" % vis_var)
-	code_lines.append("elif %s == null or %s.name != _target_name_%s:" % [vis_var, vis_var, label])
-	code_lines.append("\t%s = _lb_find_node_in_current_scene(_target_name_%s)" % [vis_var, label])
+	code_lines.append("elif not is_instance_valid(%s) or %s.name != _target_name_%s:" % [vis_var, vis_var, label])
+	code_lines.append("\t%s = null  # cleared first so a failed lookup never keeps a stale target" % vis_var)
+	code_lines.append("\t%s = _lb_find_target(_target_name_%s)" % [vis_var, label])
 	code_lines.append("if %s:" % vis_var)
 	code_lines.append("\tif %s is Node3D or %s is CanvasItem:" % [vis_var, vis_var])
 	match action:

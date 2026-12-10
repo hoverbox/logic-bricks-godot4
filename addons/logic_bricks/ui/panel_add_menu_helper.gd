@@ -7,6 +7,10 @@ extends RefCounted
 const BrickRegistry = preload("res://addons/logic_bricks/core/brick_registry.gd")
 const DocumentationHelper = preload("res://addons/logic_bricks/core/documentation_helper.gd")
 
+## Triggers listed at the top of the Triggers menu, outside the category
+## submenus, because students reach for them constantly.
+const PINNED_TRIGGER_CLASSES: Array[String] = ["AlwaysSensor"]
+
 var panel = null
 
 
@@ -70,6 +74,9 @@ func _create_add_menu() -> void:
 	panel.options_menu.add_item("Clear Bricks", 107)
 	panel.options_menu.add_separator()
 	panel.options_menu.add_item("Find Outdated Scripts", 108)
+	panel.options_menu.add_item("Update All Scripts", 109)
+	panel.options_menu.add_separator()
+	panel.options_menu.add_item("Installed Packs", 110)
 	panel.options_menu.id_pressed.connect(_on_options_menu_id_pressed)
 	panel.add_menu.add_submenu_item("Options", "OptionsMenu", 7)
 	panel.add_menu.id_pressed.connect(_on_main_menu_id_pressed)
@@ -91,16 +98,27 @@ func _refresh_add_menu_from_registry(force_rescan: bool = false) -> void:
 	panel.controllers_menu.clear()
 	panel.actuators_menu.clear()
 
+	# actuator_submenus holds the category submenus of both Triggers and Actions.
 	for submenu in panel.actuator_submenus.values():
 		if is_instance_valid(submenu):
-			panel.actuators_menu.remove_child(submenu)
+			var parent = submenu.get_parent()
+			if parent:
+				parent.remove_child(submenu)
 			submenu.queue_free()
 	panel.actuator_submenus.clear()
 
 	var domain = panel.current_brick_domain
-	_populate_brick_menu_flat(panel.sensors_menu, BrickRegistry.get_bricks_by_type("sensor", domain))
+	var sensors: Array = BrickRegistry.get_bricks_by_type("sensor", domain)
+	var actuators: Array = BrickRegistry.get_bricks_by_type("actuator", domain)
+	# UI nodes only have a small set of bricks, so keep their menus flat. 3D and
+	# 2D nodes use category submenus for Triggers and Actions.
+	if domain == "ui":
+		_populate_brick_menu_flat(panel.sensors_menu, sensors)
+		_populate_brick_menu_flat(panel.actuators_menu, actuators)
+	else:
+		_populate_categorized_menu(panel.sensors_menu, sensors, "TriggerSub_", PINNED_TRIGGER_CLASSES)
+		_populate_categorized_menu(panel.actuators_menu, actuators, "ActuatorSub_")
 	_populate_brick_menu_flat(panel.controllers_menu, BrickRegistry.get_bricks_by_type("controller", domain))
-	_populate_actuator_menu(BrickRegistry.get_bricks_by_type("actuator", domain))
 	panel._apply_popup_menu_sizes()
 
 
@@ -204,17 +222,17 @@ func _populate_brick_menu_flat(menu: PopupMenu, bricks: Array) -> void:
 			menu.set_item_tooltip(idx, description)
 
 
-func _populate_actuator_menu(bricks: Array) -> void:
-	# UI nodes only have a small set of UI actuators, so keep that menu flat.
-	# The existing categorized submenu layout is still used for 3D nodes where
-	# the actuator list is much larger.
-	if panel.current_brick_domain == "ui":
-		_populate_brick_menu_flat(panel.actuators_menu, bricks)
-		return
-
+func _populate_categorized_menu(menu: PopupMenu, bricks: Array, submenu_prefix: String, pinned_classes: Array = []) -> void:
+	# Pinned bricks go flat at the top, then one submenu per category, sorted
+	# alphabetically. A brick without a category lands in "General"; a lone
+	# General brick is listed flat instead of in a one-item submenu.
+	var pinned: Array = []
 	var groups: Dictionary = {}
 	var group_order: Array = []
 	for info in _prepare_menu_bricks(bricks):
+		if pinned_classes.has(str(info.get("class", ""))):
+			pinned.append(info)
+			continue
 		var category := str(info.get("category", "General"))
 		if category.is_empty():
 			category = "General"
@@ -227,20 +245,25 @@ func _populate_actuator_menu(bricks: Array) -> void:
 		return str(a).to_lower() < str(b).to_lower()
 	)
 
+	if not pinned.is_empty():
+		_populate_brick_menu_flat(menu, pinned)
+		if not group_order.is_empty():
+			menu.add_separator()
+
 	for category in group_order:
 		var group_items: Array = groups[category]
 		if group_items.size() == 1 and category == "General":
-			_populate_brick_menu_flat(panel.actuators_menu, group_items)
+			_populate_brick_menu_flat(menu, group_items)
 		else:
 			var submenu = PopupMenu.new()
-			var submenu_name = "ActuatorSub_" + category.replace(" ", "_").replace("/", "_")
+			var submenu_name = submenu_prefix + category.replace(" ", "_").replace("/", "_")
 			submenu.name = submenu_name
-			panel.actuators_menu.add_child(submenu)
+			menu.add_child(submenu)
 			submenu.id_pressed.connect(_on_add_menu_item_selected)
 			_enable_brick_menu_doc_right_click(submenu)
 			panel.actuator_submenus[submenu_name] = submenu
 			_populate_brick_menu_flat(submenu, group_items)
-			panel.actuators_menu.add_submenu_item(category, submenu_name)
+			menu.add_submenu_item(category, submenu_name)
 
 
 func _on_popup_request(position: Vector2) -> void:
@@ -310,6 +333,10 @@ func _on_options_menu_id_pressed(id: int) -> void:
 			await _on_clear_bricks_pressed()
 		108:
 			panel._version_helper.show_outdated_scripts_report()
+		109:
+			await panel._version_helper.update_all_scripts_from_menu()
+		110:
+			panel._packs_helper.show_installed_packs()
 
 
 func _on_clear_bricks_pressed() -> void:
@@ -346,7 +373,7 @@ func _on_clear_bricks_pressed() -> void:
 	for key in ["logic_bricks", "logic_bricks_graph", "logic_bricks_frames",
 				"logic_bricks_states", "logic_bricks_variables",
 				"logic_bricks_global_usage", "logic_bricks_debug_watch_state",
-				"logic_bricks_generated_source_hash"]:
+				"logic_bricks_generated_source_hash", "logic_bricks_generated_record_hashes"]:
 		if panel.current_node.has_meta(key):
 			panel.current_node.remove_meta(key)
 

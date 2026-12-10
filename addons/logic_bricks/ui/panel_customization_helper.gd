@@ -217,8 +217,8 @@ func apply_popup_menu_size(menu: PopupMenu) -> void:
 	menu.add_theme_constant_override("item_end_padding", maxi(1, int(round(float(base["end_padding"]) * panel._menu_size_scale))))
 
 func apply_editor_sizes() -> void:
-	if is_instance_valid(panel.graph_edit):
-		panel.graph_edit.zoom = panel._brick_size_scale
+	for graph in panel._graph_cache.all_graphs():
+		graph.zoom = panel._brick_size_scale
 	apply_popup_menu_sizes()
 
 func apply_popup_menu_sizes() -> void:
@@ -256,11 +256,11 @@ func apply_add_menu_colors() -> void:
 
 func apply_editor_customization() -> void:
 	apply_add_menu_colors()
-	if panel.graph_edit:
+	for graph in panel._graph_cache.all_graphs():
 		var graph_style = StyleBoxFlat.new()
 		graph_style.bg_color = panel._graph_background_color
-		panel.graph_edit.add_theme_stylebox_override("panel", graph_style)
-		for child in panel.graph_edit.get_children():
+		graph.add_theme_stylebox_override("panel", graph_style)
+		for child in graph.get_children():
 			if child is GraphNode and child.has_meta("brick_data"):
 				var brick_data = child.get_meta("brick_data")
 				panel._apply_brick_visual_style(child, str(brick_data.get("brick_type", "")))

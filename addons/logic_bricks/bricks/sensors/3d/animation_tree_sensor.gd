@@ -99,7 +99,7 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 	var code_lines: Array[String] = []
 
 	member_vars.append("var %s: AnimationTree = null" % anim_tree_var)
-	_append_find_node_helpers(member_vars)
+	_append_local_first_find_helper(member_vars)
 
 	code_lines.append("# Animation Tree sensor")
 	code_lines.append("var sensor_active = false")
@@ -107,8 +107,8 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 	code_lines.append("if _node_name_%s.is_empty():" % chain_name)
 	code_lines.append("\tpush_warning(\"Animation Tree Sensor: No node name set\")")
 	code_lines.append("\t" + anim_tree_var + " = null")
-	code_lines.append("elif " + anim_tree_var + " == null or " + anim_tree_var + ".name != _node_name_%s:" % chain_name)
-	code_lines.append("\tvar _found_node_%s = _lb_find_node_in_current_scene(_node_name_%s)" % [chain_name, chain_name])
+	code_lines.append("elif not is_instance_valid(" + anim_tree_var + ") or " + anim_tree_var + ".name != _node_name_%s.get_file().trim_prefix(\"%%\"):" % chain_name)
+	code_lines.append("\tvar _found_node_%s = _lb_find_target(_node_name_%s)" % [chain_name, chain_name])
 	code_lines.append("\tif _found_node_%s is AnimationTree:" % chain_name)
 	code_lines.append("\t\t" + anim_tree_var + " = _found_node_%s" % chain_name)
 	code_lines.append("\telif _found_node_%s:" % chain_name)

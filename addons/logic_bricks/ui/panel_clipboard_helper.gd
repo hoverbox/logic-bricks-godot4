@@ -1,5 +1,7 @@
 extends RefCounted
 
+const GLOBAL_VARS_SETTING: String = "logic_bricks/global_vars"
+
 var panel = null
 
 func setup(target_panel) -> void:
@@ -48,8 +50,22 @@ func take_graph_snapshot(target_node: Node = panel.current_node) -> Dictionary:
 		"debug_watch_state": _copy_snapshot_value(target_node.get_meta("logic_bricks_debug_watch_state", {})),
 		"global_usage": _copy_snapshot_value(target_node.get_meta("logic_bricks_global_usage", {})),
 		"schema_version": int(target_node.get_meta("logic_bricks_schema_version", 0)),
-		"global_vars": _copy_snapshot_value(scene_root.get_meta("logic_bricks_global_vars", [])) if scene_root else [],
+		"global_vars": _copy_snapshot_value(_current_global_definitions(scene_root)),
 	}
+
+## Globals are project-wide: project.godot holds the real list and the scene
+## root only keeps an old-version mirror. Undo must snapshot the real list, or
+## undoing a global edit would put back the scene's stale copy instead.
+func _current_global_definitions(scene_root: Node) -> Array:
+	if ProjectSettings.has_setting(GLOBAL_VARS_SETTING):
+		var project_globals = ProjectSettings.get_setting(GLOBAL_VARS_SETTING, [])
+		if project_globals is Array:
+			return project_globals
+	if scene_root:
+		var scene_globals = scene_root.get_meta("logic_bricks_global_vars", [])
+		if scene_globals is Array:
+			return scene_globals
+	return []
 
 func _set_or_remove_meta(target: Node, key: String, value, empty_value) -> void:
 	if _snapshot_values_equal(value, empty_value):
@@ -76,10 +92,17 @@ func restore_graph_snapshot(target_node: Node, snapshot: Dictionary) -> void:
 		target_node.set_meta("logic_bricks_schema_version", schema_version)
 	elif target_node.has_meta("logic_bricks_schema_version"):
 		target_node.remove_meta("logic_bricks_schema_version")
-	if panel.editor_interface:
+	if panel.editor_interface and snapshot.has("global_vars"):
+		var restored_globals = _copy_snapshot_value(snapshot.get("global_vars", []))
 		var scene_root = panel.editor_interface.get_edited_scene_root()
-		if scene_root:
-			_set_or_remove_meta(scene_root, "logic_bricks_global_vars", snapshot.get("global_vars", []), [])
+		if ProjectSettings.has_setting(GLOBAL_VARS_SETTING):
+			if not _snapshot_values_equal(ProjectSettings.get_setting(GLOBAL_VARS_SETTING, []), restored_globals):
+				ProjectSettings.set_setting(GLOBAL_VARS_SETTING, restored_globals)
+				ProjectSettings.save()
+			if scene_root:
+				scene_root.set_meta("logic_bricks_global_vars", _copy_snapshot_value(restored_globals))
+		elif scene_root:
+			_set_or_remove_meta(scene_root, "logic_bricks_global_vars", restored_globals, [])
 	panel._mark_scene_modified()
 	panel._reload_graph_deferred.call_deferred(target_node)
 
@@ -107,6 +130,17 @@ func record_undo(action_name: String, before_snapshot: Dictionary, after_snapsho
 	ur.add_undo_method(panel, "_restore_graph_snapshot_for_node", target_node, before_snapshot)
 	ur.commit_action(false)
 
+## Pack bricks ("pack_id:Class") also save the pack's name and download link,
+## so the graph can show a placeholder if the pack goes missing. Placeholders
+## pass on the block they were loaded with.
+func _add_pack_block(entry: Dictionary, brick_instance) -> void:
+	if not str(entry.get("brick_class", "")).contains(":") or brick_instance == null:
+		return
+	var pack_block = brick_instance.serialize().get("pack", {})
+	if pack_block is Dictionary and not pack_block.is_empty():
+		entry["pack"] = pack_block
+
+
 func save_graph_to_metadata(action_name: String = "Edit Logic Bricks", record_change: bool = true, merge: bool = true) -> void:
 	if not panel.current_node:
 		return
@@ -123,7 +157,7 @@ func save_graph_to_metadata(action_name: String = "Edit Logic Bricks", record_ch
 	for child in panel.graph_edit.get_children():
 		if child is GraphNode and child.has_meta("brick_data"):
 			var brick_data = child.get_meta("brick_data")
-			graph_data["nodes"].append({
+			var node_entry := {
 				"id": child.name,
 				"position": child.position_offset,
 				"brick_type": brick_data["brick_type"],
@@ -132,7 +166,9 @@ func save_graph_to_metadata(action_name: String = "Edit Logic Bricks", record_ch
 				"debug_enabled": brick_data["brick_instance"].debug_enabled,
 				"debug_message": brick_data["brick_instance"].debug_message,
 				"properties": brick_data["brick_instance"].get_properties()
-			})
+			}
+			_add_pack_block(node_entry, brick_data["brick_instance"])
+			graph_data["nodes"].append(node_entry)
 		elif child is GraphNode and child.has_meta("is_reroute"):
 			graph_data["nodes"].append({"id": child.name, "position": child.position_offset, "is_reroute": true, "color": child.get_meta("reroute_color", Color.WHITE)})
 	for conn in panel.graph_edit.get_connection_list():
@@ -172,7 +208,8 @@ func duplicate_graph_node(original_node: GraphNode, record_change: bool = true) 
 
 	var original_name = brick_instance.instance_name
 	if original_name.is_empty():
-		original_name = brick_data["brick_class"].replace("Sensor", "").replace("Controller", "").replace("Actuator", "")
+		# Pack classes are "pack_id:Class"; name the copy after the class only.
+		original_name = str(brick_data["brick_class"]).get_slice(":", str(brick_data["brick_class"]).get_slice_count(":") - 1).replace("Sensor", "").replace("Controller", "").replace("Actuator", "")
 
 	var new_name = generate_unique_brick_name(original_name)
 	var node_data = {
@@ -185,6 +222,7 @@ func duplicate_graph_node(original_node: GraphNode, record_change: bool = true) 
 		"debug_message": brick_instance.debug_message,
 		"properties": brick_instance.get_properties().duplicate(true)
 	}
+	_add_pack_block(node_data, brick_instance)
 	panel.next_node_id += 1
 
 	# Build the duplicate once from its final data. Rebuilding an already-created
@@ -291,12 +329,10 @@ func on_copy_bricks_pressed() -> void:
 	else:
 		panel._clipboard_vars = []
 
-	var clipboard_globals: Array = []
-	if panel.editor_interface:
-		var scene_root = panel.editor_interface.get_edited_scene_root()
-		if scene_root and scene_root.has_meta("logic_bricks_global_vars"):
-			clipboard_globals = scene_root.get_meta("logic_bricks_global_vars").duplicate(true)
-	panel._clipboard_graph["_global_vars"] = clipboard_globals
+	# Global definitions are project-wide, so only the "Use in this script"
+	# ticks travel with the copied graph.
+	var global_usage = panel.current_node.get_meta("logic_bricks_global_usage", {})
+	panel._clipboard_graph["_global_usage"] = global_usage.duplicate(true) if global_usage is Dictionary else {}
 	panel._selection_clipboard = {}
 
 func capture_selection(selected_nodes: Array) -> Dictionary:
@@ -310,7 +346,7 @@ func capture_selection(selected_nodes: Array) -> Dictionary:
 			continue
 		var bd = node.get_meta("brick_data")
 		var bi = bd["brick_instance"]
-		node_data_list.append({
+		var entry := {
 			"id": node.name,
 			"position": node.position_offset,
 			"brick_type": bd["brick_type"],
@@ -319,7 +355,9 @@ func capture_selection(selected_nodes: Array) -> Dictionary:
 			"debug_enabled": bi.debug_enabled,
 			"debug_message": bi.debug_message,
 			"properties": bi.get_properties().duplicate(true)
-		})
+		}
+		_add_pack_block(entry, bi)
+		node_data_list.append(entry)
 
 	var internal_conns: Array = []
 	for conn in panel.graph_edit.get_connection_list():
@@ -347,7 +385,10 @@ func on_paste_bricks_pressed() -> void:
 
 	var before_snapshot = take_graph_snapshot()
 	var paste_graph = panel._clipboard_graph.duplicate(true)
-	var pasted_globals: Array = paste_graph.get("_global_vars", [])
+	var pasted_usage = paste_graph.get("_global_usage", {})
+	paste_graph.erase("_global_usage")
+	# Clipboards from older versions carried a copy of the global definitions.
+	# Globals now live in project.godot and are already shared, so ignore it.
 	paste_graph.erase("_global_vars")
 
 	panel.current_node.set_meta("logic_bricks_graph", paste_graph)
@@ -355,19 +396,13 @@ func on_paste_bricks_pressed() -> void:
 	if panel._clipboard_vars.size() > 0:
 		panel.current_node.set_meta("logic_bricks_variables", panel._clipboard_vars.duplicate(true))
 
-	if pasted_globals.size() > 0 and panel.editor_interface:
-		var scene_root = panel.editor_interface.get_edited_scene_root()
-		if scene_root:
-			var existing: Array = []
-			if scene_root.has_meta("logic_bricks_global_vars"):
-				existing = scene_root.get_meta("logic_bricks_global_vars").duplicate(true)
-			var existing_names: Dictionary = {}
-			for v in existing:
-				existing_names[v.get("name", "")] = true
-			for v in pasted_globals:
-				if not existing_names.get(v.get("name", ""), false):
-					existing.append(v.duplicate())
-			scene_root.set_meta("logic_bricks_global_vars", existing)
+	if pasted_usage is Dictionary and not pasted_usage.is_empty():
+		var usage = panel.current_node.get_meta("logic_bricks_global_usage", {})
+		usage = usage.duplicate(true) if usage is Dictionary else {}
+		for gid in pasted_usage:
+			if bool(pasted_usage[gid]):
+				usage[gid] = true
+		panel.current_node.set_meta("logic_bricks_global_usage", usage)
 
 	panel._mark_scene_modified()
 	await panel._load_graph_from_metadata()

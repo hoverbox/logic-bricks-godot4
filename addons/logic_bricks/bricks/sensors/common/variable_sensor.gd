@@ -21,7 +21,8 @@ func _initialize_properties() -> void:
 		"value": "",                   # Value to compare against
 		"min_value": "",               # Minimum value for interval mode
 		"max_value": "",               # Maximum value for interval mode
-		"item_type": "String"           # Array item comparison type
+		"item_type": "String",          # Array item comparison type
+		"just_became_true": false       # Fire one frame when the comparison turns true
 	}
 
 
@@ -63,6 +64,11 @@ func get_property_definitions() -> Array:
 			"hint": PROPERTY_HINT_ENUM,
 			"hint_string": "bool,int,float,String,Vector2,Vector3",
 			"default": "String"
+		},
+		{
+			"name": "just_became_true",
+			"type": TYPE_BOOL,
+			"default": false
 		}
 	]
 
@@ -72,9 +78,10 @@ func get_tooltip_definitions() -> Dictionary:
 		"_description": "Compares a variable's value.\nWorks with local, exported, and global variables.\nAutomatically checks GlobalVars if not found locally.",
 		"variable_name": "Name of the variable to check.\nType a name or choose an existing local/global variable from the dropdown.",
 		"evaluation_type": "How to compare the variable.",
-		"value": "Value to compare against.\nAccepts numbers, booleans, strings, or variable names.",
+		"value": "Value to compare against.\nAccepts numbers, booleans, text, or variable names.\nA plain word uses the variable with that name if one exists, otherwise the word as text.\nPut text in quotes (\"idle\") to always compare as text.",
 		"min_value": "Minimum value (for Interval mode).",
 		"max_value": "Maximum value (for Interval mode).",
+		"just_became_true": "Off: fires every frame while the comparison is true.\nOn: fires only on the frame it becomes true (health drops to 0, score reaches 100). It can fire again after it was false.\nUse it for things that should happen once, such as dropping loot or playing a sound.",
 	}
 
 
@@ -147,7 +154,7 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 		"equal":
 			if value.is_empty():
 				code_lines.append("var sensor_active = false")
-				code_lines.append("push_warning(\"Compare Variable: No comparison value set for '%s' — open the brick and enter a value\" % sanitized_name)")
+				code_lines.append("push_warning(\"Compare Variable: No comparison value set for '%s' — open the brick and enter a value\")" % _gd_string(str(sanitized_name)))
 			else:
 				var compare_value = _parse_value(value)
 				code_lines.append("var sensor_active = (%s != null and %s == %s)" % [val_expr, val_expr, compare_value])
@@ -155,7 +162,7 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 		"not_equal":
 			if value.is_empty():
 				code_lines.append("var sensor_active = false")
-				code_lines.append("push_warning(\"Compare Variable: No comparison value set for '%s' — open the brick and enter a value\" % sanitized_name)")
+				code_lines.append("push_warning(\"Compare Variable: No comparison value set for '%s' — open the brick and enter a value\")" % _gd_string(str(sanitized_name)))
 			else:
 				var compare_value = _parse_value(value)
 				code_lines.append("var sensor_active = (%s != null and %s != %s)" % [val_expr, val_expr, compare_value])
@@ -163,7 +170,7 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 		"greater_than", "greater":
 			if value.is_empty():
 				code_lines.append("var sensor_active = false")
-				code_lines.append("push_warning(\"Compare Variable: No comparison value set for '%s' — open the brick and enter a value\" % sanitized_name)")
+				code_lines.append("push_warning(\"Compare Variable: No comparison value set for '%s' — open the brick and enter a value\")" % _gd_string(str(sanitized_name)))
 			else:
 				var compare_value = _parse_value(value)
 				code_lines.append("var sensor_active = (%s != null and %s > %s)" % [val_expr, val_expr, compare_value])
@@ -171,7 +178,7 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 		"less_than", "less":
 			if value.is_empty():
 				code_lines.append("var sensor_active = false")
-				code_lines.append("push_warning(\"Compare Variable: No comparison value set for '%s' — open the brick and enter a value\" % sanitized_name)")
+				code_lines.append("push_warning(\"Compare Variable: No comparison value set for '%s' — open the brick and enter a value\")" % _gd_string(str(sanitized_name)))
 			else:
 				var compare_value = _parse_value(value)
 				code_lines.append("var sensor_active = (%s != null and %s < %s)" % [val_expr, val_expr, compare_value])
@@ -179,7 +186,7 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 		"greater_or_equal", "greater_equal":
 			if value.is_empty():
 				code_lines.append("var sensor_active = false")
-				code_lines.append("push_warning(\"Compare Variable: No comparison value set for '%s' — open the brick and enter a value\" % sanitized_name)")
+				code_lines.append("push_warning(\"Compare Variable: No comparison value set for '%s' — open the brick and enter a value\")" % _gd_string(str(sanitized_name)))
 			else:
 				var compare_value = _parse_value(value)
 				code_lines.append("var sensor_active = (%s != null and %s >= %s)" % [val_expr, val_expr, compare_value])
@@ -187,7 +194,7 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 		"less_or_equal", "less_equal":
 			if value.is_empty():
 				code_lines.append("var sensor_active = false")
-				code_lines.append("push_warning(\"Compare Variable: No comparison value set for '%s' — open the brick and enter a value\" % sanitized_name)")
+				code_lines.append("push_warning(\"Compare Variable: No comparison value set for '%s' — open the brick and enter a value\")" % _gd_string(str(sanitized_name)))
 			else:
 				var compare_value = _parse_value(value)
 				code_lines.append("var sensor_active = (%s != null and %s <= %s)" % [val_expr, val_expr, compare_value])
@@ -195,7 +202,7 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 		"interval":
 			if min_val.is_empty() or max_val.is_empty():
 				code_lines.append("var sensor_active = false")
-				code_lines.append("push_warning(\"Compare Variable: Min/Max values not set for '%s' — open the brick and set interval values\" % sanitized_name)")
+				code_lines.append("push_warning(\"Compare Variable: Min/Max values not set for '%s' — open the brick and set interval values\")" % _gd_string(str(sanitized_name)))
 			else:
 				var min_compare = _parse_value(min_val)
 				var max_compare = _parse_value(max_val)
@@ -238,6 +245,14 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 		_:
 			code_lines.append("var sensor_active = false  # Unknown evaluation type")
 
+	if bool(properties.get("just_became_true", false)) and eval_type != "changed":
+		var was_var = "_vs_was_true_%s_%s" % [sanitized_name, _unique_label(chain_name)]
+		member_vars.append("var %s: bool = false" % was_var)
+		code_lines.append("# Just Became True: fire only on the frame the comparison turns true")
+		code_lines.append("var _vs_now_true = sensor_active")
+		code_lines.append("sensor_active = _vs_now_true and not %s" % was_var)
+		code_lines.append("%s = _vs_now_true" % was_var)
+
 	var result = {
 		"sensor_code": "\n".join(code_lines)
 	}
@@ -269,19 +284,50 @@ func _parse_value(value_str: String) -> String:
 	if value_str.begins_with("[") and value_str.ends_with("]"):
 		return value_str
 
-	# Variable name
+	# Explicit string literal: "idle" or 'idle' — compare against the text itself.
+	if value_str.length() >= 2:
+		var first := value_str.substr(0, 1)
+		var last := value_str.substr(value_str.length() - 1, 1)
+		if (first == "\"" and last == "\"") or (first == "'" and last == "'"):
+			return "\"%s\"" % _gd_string(value_str.substr(1, value_str.length() - 2))
+
+	# Bare word: use it as a variable reference when a local or global variable
+	# with that name exists at runtime, otherwise compare against the plain text.
+	# Resolved at runtime so an unknown word never becomes an undeclared identifier.
 	if value_str.is_valid_identifier():
-		return value_str
+		var lit := "\"%s\"" % _gd_string(value_str)
+		return "(get(%s) if %s in self else (get_node(\"/root/GlobalVars\").get(%s) if get_node_or_null(\"/root/GlobalVars\") != null and %s in get_node(\"/root/GlobalVars\") else %s))" % [lit, lit, lit, lit, lit]
 
 	# Default: treat as string
 	return "\"%s\"" % _gd_string(value_str)
 
 
 func _parse_typed_value(value_str: String, type_name: String) -> String:
+	# Literal values are written as literals; anything else (a variable name or
+	# math such as "score * 2") is used as code, like every other number field.
 	var text := value_str.strip_edges()
+	var lower := text.to_lower()
 	match type_name:
-		"bool": return "true" if text.to_lower() in ["true", "1", "yes", "on"] else "false"
-		"int": return str(text.to_int()) if text.is_valid_int() else "0"
-		"float": return text if text.is_valid_float() else "0.0"
-		"Vector2", "Vector3": return text if text.begins_with(type_name + "(") else type_name + ".ZERO"
+		"bool":
+			if lower in ["true", "1", "yes", "on"]: return "true"
+			if lower in ["false", "0", "no", "off", ""]: return "false"
+			return "bool(%s)" % text
+		"int":
+			if text.is_empty(): return "0"
+			if text.is_valid_int(): return str(text.to_int())
+			if text.is_valid_float(): return str(int(text.to_float()))
+			return "int(%s)" % text
+		"float":
+			if text.is_empty(): return "0.0"
+			if text.is_valid_float(): return text
+			return "float(%s)" % text
+		"Vector2", "Vector3":
+			if text.is_empty(): return type_name + ".ZERO"
+			if text.begins_with(type_name + "("): return text
+			# "1, 2, 3" -> Vector3(1, 2, 3)
+			var parts := text.trim_prefix("(").trim_suffix(")").split(",")
+			var want := 2 if type_name == "Vector2" else 3
+			if parts.size() == want and Array(parts).all(func(p): return str(p).strip_edges().is_valid_float()):
+				return "%s(%s)" % [type_name, ", ".join(PackedStringArray(Array(parts).map(func(p): return str(p).strip_edges())))]
+			return text
 		_: return '"%s"' % _gd_string(text)

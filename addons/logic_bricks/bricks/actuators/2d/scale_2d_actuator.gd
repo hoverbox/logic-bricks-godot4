@@ -107,10 +107,7 @@ func _build_target(lines: Array[String], members: Array[String], chain_name: Str
 	var target_var := "_scale2d_target_%s" % label
 	members.append("var %s = null" % target_var)
 	lines.append("var _scale2d_name_%s = \"%s\"" % [label, _gd_string(target_name)])
-	lines.append("if %s == null or %s.name != _scale2d_name_%s:" % [target_var, target_var, label])
-	lines.append("\t%s = find_child(_scale2d_name_%s, true, false)" % [target_var, label])
-	lines.append("\tif %s == null and get_tree().current_scene:" % target_var)
-	lines.append("\t\t%s = get_tree().current_scene.find_child(_scale2d_name_%s, true, false)" % [target_var, label])
+	lines.append("%s = _lb_find_target(_scale2d_name_%s)" % [target_var, label])
 	lines.append("if not (%s is Node2D):" % target_var)
 	lines.append("\tpush_warning(\"Scale 2D target is missing or is not Node2D\")")
 	lines.append("else:")

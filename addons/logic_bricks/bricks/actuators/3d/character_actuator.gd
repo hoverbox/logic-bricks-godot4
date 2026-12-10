@@ -47,11 +47,12 @@ func _initialize_properties() -> void:
 		# Character body surface response
 		"use_acceleration": false,    # Off = Motion actuators set speed immediately; On = ease toward requested speed
 		"acceleration": "1.0",       # 0..1 acceleration strength when enabled
-		"friction": 10.0,            # Linear braking rate in world units/sec^2 when no movement input is active
+		"friction": 100.0,           # Linear braking rate in world units/sec^2 when no movement input is active
 		"bounce": "0.0",             # 0 = no bounce, 1 = full rebound
 		# Ground detection
 		"ground_groups": "",         # Comma-separated groups (empty = any floor)
 		"platform_groups": "",       # Comma-separated moving platform groups (empty = disabled)
+		"can_move": "",              # Optional bool variable: false = no horizontal movement
 	}
 
 
@@ -98,7 +99,7 @@ func get_property_definitions() -> Array:
 		{
 			"name": "friction",
 			"type": TYPE_FLOAT,
-			"default": 10.0,
+			"default": 100.0,
 			"hint": PROPERTY_HINT_RANGE,
 			"hint_string": "0.0,100.0,0.5"
 		},
@@ -122,6 +123,14 @@ func get_property_definitions() -> Array:
 			"default": "",
 			"placeholder": "e.g. moving_platform"
 		},
+		{
+			"name": "can_move",
+			"type": TYPE_STRING,
+			"default": "",
+			"variable_picker": true,
+			"variable_types": ["bool"],
+			"placeholder": "blank = always"
+		},
 	]
 
 
@@ -143,7 +152,7 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 	var slope_limit = properties.get("slope_limit", "45.0")
 	var use_acceleration = properties.get("use_acceleration", false)
 	var acceleration = properties.get("acceleration", "1.0")
-	var friction = properties.get("friction", 10.0)
+	var friction = properties.get("friction", 100.0)
 	var bounce = properties.get("bounce", "0.0")
 	var ground_groups = properties.get("ground_groups", "")
 	var platform_groups = properties.get("platform_groups", "")
@@ -181,6 +190,8 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 
 	# Member variables — _jumps_remaining/_max_jumps are declared here so that
 	# the Jump Actuator (which deduplicates member vars) can share them safely.
+	member_vars.append("const LBStatus = preload(\"res://addons/logic_bricks/runtime/status_effect.gd\")")
+	member_vars.append("const LBLine = preload(\"res://addons/logic_bricks/runtime/line_between.gd\")")  # Line Between rope hooks
 	member_vars.append("var _on_ground: bool = false")
 	member_vars.append("var _moving_platform_delta: Vector3 = Vector3.ZERO")
 	member_vars.append("var _moving_platform_velocity: Vector3 = Vector3.ZERO")
@@ -189,6 +200,7 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 		member_vars.append("var _moving_platform_current_id: int = 0")
 		member_vars.append("var _moving_platform_current_node: Node3D = null")
 	member_vars.append("var _inherited_platform_velocity: Vector3 = Vector3.ZERO")
+	member_vars.append("var _inherited_platform_velocity_applied: Vector3 = Vector3.ZERO")
 	member_vars.append("var _logic_brick_external_motion_delta: Vector3 = Vector3.ZERO")
 	member_vars.append("var _logic_brick_external_motion_total: Vector3 = Vector3.ZERO")
 	member_vars.append("var _logic_brick_pre_slide_velocity: Vector3 = Vector3.ZERO")
@@ -197,6 +209,7 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 	member_vars.append("var _logic_brick_character_motion_frame_prepared: bool = false")
 	member_vars.append("var _logic_brick_character_motion_active: bool = false")
 	member_vars.append("var _logic_brick_character_target_velocity: Vector3 = Vector3.ZERO")
+	member_vars.append("var _logic_brick_character_prefriction_hvel: Vector2 = Vector2.ZERO")  # horizontal speed before this frame's friction
 	# Shared with Jump Actuator — dedup keeps only one declaration
 	member_vars.append("var _jumps_remaining: int = 0")
 	member_vars.append("var _max_jumps: int = 0")
@@ -211,6 +224,7 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 	pre_process.append("_logic_brick_character_motion_active = false")
 	pre_process.append("_logic_brick_character_target_velocity = Vector3.ZERO")
 	pre_process.append("# Friction is a linear braking rate in world units/sec^2")
+	pre_process.append("_logic_brick_character_prefriction_hvel = Vector2(velocity.x, velocity.z)")
 	pre_process.append("var _logic_brick_friction = maxf(0.0, float(%s))" % friction_expr)
 	pre_process.append("if _logic_brick_friction > 0.0:")
 	pre_process.append("\tvar _logic_brick_hvel = Vector2(velocity.x, velocity.z)")
@@ -233,6 +247,8 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 		code_lines.append("if is_on_floor():")
 		code_lines.append("\tfor _i in get_slide_collision_count():")
 		code_lines.append("\t\tvar _col = get_slide_collision(_i)")
+		code_lines.append("\t\tif _col == null or _col.get_normal().dot(up_direction) <= cos(floor_max_angle):")
+		code_lines.append("\t\t\tcontinue  # a wall or ceiling contact is not ground")
 		code_lines.append("\t\tvar _collider = _col.get_collider()")
 		code_lines.append("\t\tif _collider:")
 
@@ -321,21 +337,44 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 	post_process.append("\t_logic_brick_external_motion_total += _moving_platform_delta")
 	post_process.append("# Optional acceleration: ease toward the motion actuators' requested horizontal velocity")
 	post_process.append("if _logic_brick_character_use_acceleration and _logic_brick_character_motion_active:")
-	post_process.append("	var _logic_brick_current_hvel = Vector2(velocity.x, velocity.z)")
+	# Start from the speed before friction: friction is for slowing down when
+	# nothing drives the character, and must not cancel the acceleration.
+	post_process.append("	var _logic_brick_current_hvel = _logic_brick_character_prefriction_hvel")
 	post_process.append("	var _logic_brick_target_hvel = Vector2(_logic_brick_character_target_velocity.x, _logic_brick_character_target_velocity.z)")
 	post_process.append("	var _logic_brick_accel_step = maxf(absf(_logic_brick_target_hvel.x), absf(_logic_brick_target_hvel.y)) * _logic_brick_character_acceleration * 12.0 * delta")
 	post_process.append("	_logic_brick_current_hvel = _logic_brick_current_hvel.move_toward(_logic_brick_target_hvel, _logic_brick_accel_step)")
 	post_process.append("	velocity.x = _logic_brick_current_hvel.x")
 	post_process.append("	velocity.z = _logic_brick_current_hvel.y")
 	post_process.append("# Add inherited platform momentum while airborne, after player speed normalization")
+	post_process.append("# It is part of velocity once: take last frame's share out before adding it")
+	post_process.append("# again, so it never accumulates while airborne.")
+	post_process.append("velocity.x -= _inherited_platform_velocity_applied.x")
+	post_process.append("velocity.z -= _inherited_platform_velocity_applied.z")
+	post_process.append("_inherited_platform_velocity_applied = Vector3.ZERO")
 	post_process.append("if not _on_ground and _inherited_platform_velocity != Vector3.ZERO:")
 	post_process.append("\tvelocity.x += _inherited_platform_velocity.x")
 	post_process.append("\tvelocity.z += _inherited_platform_velocity.z")
+	post_process.append("\t_inherited_platform_velocity_applied = _inherited_platform_velocity")
 	post_process.append("\t_logic_brick_external_motion_delta += _inherited_platform_velocity * delta")
 	post_process.append("\t_logic_brick_external_motion_total += _inherited_platform_velocity * delta")
+	# Line Between rope (Constrain on): keep the swing's speed, let input push it,
+	# and take out speed that would stretch the rope. One line each: post-process
+	# lines are de-duplicated line by line.
+	post_process.append("if has_meta(\"_lb_rope\"): LBLine.before_move(self, delta)  # Line Between rope: swing + hold")
+	post_process.append("# Status effects (Speed Up, Slow Down, Stunned) and Can Move scale the walking speed")
+	var can_move := str(properties.get("can_move", "")).strip_edges()
+	var move_scale := "LBStatus.speed_multiplier(self)"
+	if not can_move.is_empty():
+		move_scale = "(%s if bool(%s) else 0.0)" % [move_scale, can_move]
+	post_process.append("var _logic_brick_move_scale: float = %s" % move_scale)
+	post_process.append("velocity.x *= _logic_brick_move_scale")
+	post_process.append("velocity.z *= _logic_brick_move_scale")
 	post_process.append("# Move after all velocity changes are applied")
 	post_process.append("_logic_brick_pre_slide_velocity = velocity")
 	post_process.append("move_and_slide()")
+	post_process.append("if _logic_brick_move_scale > 0.0 and _logic_brick_move_scale != 1.0:")
+	post_process.append("\tvelocity.x /= _logic_brick_move_scale  # back to the speed the movement bricks asked for")
+	post_process.append("\tvelocity.z /= _logic_brick_move_scale")
 	post_process.append("# Optional character bounce. 0 = no bounce, 1 = full rebound.")
 	post_process.append("# Bounce is limited to real downward floor impacts so it does not steal normal jumps.")
 	post_process.append("var _logic_brick_bounce = clampf(float(%s), 0.0, 1.0)" % bounce_expr)
@@ -356,6 +395,7 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 	post_process.append("					velocity.y = _logic_brick_rebound_y")
 	post_process.append("					_on_ground = false")
 	post_process.append("				break")
+	post_process.append("if has_meta(\"_lb_rope\"): LBLine.after_move(self)  # Line Between rope: back onto its length, draw it")
 
 	# Surface Attachment owns gravity and sliding while clinging.
 	# Keep the normal chains running so detach inputs and movement requests still work.
@@ -374,6 +414,8 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 		"member_vars": member_vars,
 		"pre_process_code": pre_process,
 		"post_process_code": post_process,
+		# Lets other actions know Character Physics calls move_and_slide() itself.
+		"ready_code": ["set_meta(\"_lb_character_3d_physics\", true)", "set_meta(\"_lb_ground_groups\", %s)" % _groups_literal(groups)] as Array[String],
 	}
 
 func get_tooltip_definitions() -> Dictionary:
@@ -385,8 +427,18 @@ func get_tooltip_definitions() -> Dictionary:
 		"slope_limit": "Steepest walkable slope in degrees. Higher values allow steeper slopes.",
 		"use_acceleration": "Off by default. When enabled, the character eases toward Position/Steering Action speed instead of instantly reaching it.",
 		"acceleration": "Normalized 0 to 1. 0 = barely accelerates; 1 = reaches requested speed quickly.",
-		"friction": "Normalized 0 to 1 slowdown when no Position/Steering Action is moving the character. 0 = icy/no slowdown; 1 = quick stop.",
+		"friction": "How fast the character slows down when no Position/Steering Action is moving it, in units per second per second. 0 = icy, no slowdown; 10 = slides to a stop; 100 (default) = stops almost at once. Accepts a number, variable name, or expression.",
 		"bounce": "How much the character rebounds after hitting a surface. 0 = no bounce; 1 = full rebound.",
 		"ground_groups": "Optional comma-separated groups that count as ground. Empty = any floor.",
 		"platform_groups": "Optional comma-separated groups used as moving platforms.",
+		"can_move": "Optional bool variable (or a condition). While it's false the character can't walk (it still falls), e.g. during a cutscene or until a countdown ends. Blank = always.\nStatus Effects also change the walking speed: Speed Up, Slow Down, and Stunned (no walking).",
 	}
+
+
+## Ground Groups as a GDScript array literal; Jump reads it from meta so only
+## floors in these groups refill and allow jumps.
+func _groups_literal(group_list: Array) -> String:
+	var parts: Array[String] = []
+	for g in group_list:
+		parts.append("\"%s\"" % _gd_string(str(g)))
+	return "[" + ", ".join(parts) + "]"

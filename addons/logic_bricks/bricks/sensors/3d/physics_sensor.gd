@@ -3,6 +3,9 @@ extends "res://addons/logic_bricks/core/logic_brick.gd"
 
 ## Surface Check Trigger - Detects CharacterBody3D contact state.
 ## Useful for platformers: on floor, touching wall, or touching ceiling.
+## For karts: Floor Group plus Speed/Grip Multiplier make grass slow and dirt slide.
+
+const KART_CONST := "const LBKart = preload(\"res://addons/logic_bricks/runtime/kart.gd\")"
 
 
 func _init() -> void:
@@ -17,6 +20,9 @@ func _initialize_properties() -> void:
 		"invert": false,
 		"require_contact_loss_first": false,
 		"minimum_landing_speed": 0.0,
+		"floor_group": "",
+		"speed_multiplier": "1.0",
+		"grip_multiplier": "1.0",
 	}
 
 
@@ -46,6 +52,10 @@ func get_property_definitions() -> Array:
 			"hint_string": "0,10000,0.01",
 			"default": 0.0
 		},
+		{"name": "surface_group", "type": TYPE_NIL, "hint": 999, "hint_string": "Surface (Vehicle Physics)", "collapsed": true},
+		{"name": "floor_group", "type": TYPE_STRING, "default": "", "group_picker": true, "placeholder": "optional, e.g. grass"},
+		{"name": "speed_multiplier", "type": TYPE_STRING, "default": "1.0"},
+		{"name": "grip_multiplier", "type": TYPE_STRING, "default": "1.0"},
 	]
 
 
@@ -59,6 +69,9 @@ func get_tooltip_definitions() -> Dictionary:
 		"contact_type": "Which contact state to check.\nOn Floor: true when the character is standing on a floor.\nOn Wall: true when the character is touching a wall.\nOn Ceiling: true when the character is touching a ceiling.\nLanded: triggers once after the character was airborne and touches down.",
 		"minimum_landing_speed": "Minimum downward speed immediately before landing.\n0 accepts any landing. Select Landed to trigger once at the chosen minimum speed.\nRequires the Character action to capture speed before collision handling.",
 		"invert": "Invert the result.\nExample: NOT On Floor is useful for airborne or falling logic.",
+		"floor_group": "On Floor only: count only floors in this group (or whose parent is), e.g. grass or dirt. Blank = any floor.",
+		"speed_multiplier": "While this check is true, a kart with Vehicle Physics on this node drives with its top speed x this. Grass: 0.5. 1 = no change.\nThe chain still needs an action (for example dust Particles or a sound).",
+		"grip_multiplier": "While this check is true, the kart's grip is x this. Dirt or ice: 0.3 (slides). 1 = no change.",
 		"require_contact_loss_first": "Legacy contact-return setting. Wait for contact to be lost before triggering once when it returns. For new landing effects, select Landed instead.",
 	}
 
@@ -85,6 +98,8 @@ func get_field_visibility_rules(context_node: Node) -> Dictionary:
 			shown[child] = landing_check
 		elif property_name in ["require_contact_loss_first", "invert"]:
 			shown[child] = not landed
+		elif property_name in ["surface_group", "floor_group", "speed_multiplier", "grip_multiplier"]:
+			shown[child] = contact_type in ["floor", "on_floor"]
 	return shown
 
 
@@ -126,7 +141,14 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 	code_lines.append("# Physics sensor: %s" % _gd_string(str(method_name)))
 	code_lines.append("var sensor_active = false")
 	code_lines.append("if has_method(\"%s\"):" % _gd_string(str(method_name)))
-	code_lines.append("\tvar _physics_contact_active = %s()" % method_name)
+	# Called dynamically so the script still compiles on hosts without the method
+	# (e.g. a plain Node2D/Node3D); the else branch below then warns once.
+	code_lines.append("\tvar _physics_contact_active = bool(call(\"%s\"))" % method_name)
+	var floor_group := str(properties.get("floor_group", "")).strip_edges()
+	var surface_check := method_name == "is_on_floor" and not landed
+	if surface_check and not floor_group.is_empty():
+		member_vars.append(KART_CONST)
+		code_lines.append("\t_physics_contact_active = _physics_contact_active and LBKart.floor_in_group(self, \"%s\")" % _gd_string(floor_group))
 	if invert:
 		code_lines.append("\tsensor_active = not _physics_contact_active")
 	elif require_contact_loss_first:
@@ -134,7 +156,7 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 		code_lines.append("\t\t%s = true" % armed_var)
 		code_lines.append("\telif %s:" % armed_var)
 		if filter_landing:
-			code_lines.append("\t\tsensor_active = maxf(0.0, -_logic_brick_pre_slide_velocity.dot(up_direction.normalized())) >= %s" % landing_speed_code)
+			code_lines.append("\t\tsensor_active = maxf(0.0, -_logic_brick_pre_slide_velocity.dot((get(\"up_direction\") as Vector3).normalized())) >= %s" % landing_speed_code)
 		else:
 			code_lines.append("\t\tsensor_active = true")
 		code_lines.append("\t\t%s = false" % armed_var)
@@ -143,8 +165,17 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 	code_lines.append("else:")
 	code_lines.append("\tsensor_active = false")
 	code_lines.append("\tif not %s:" % warned_var)
-	code_lines.append("\t\tpush_warning(\"Physics Sensor: This node does not support %s(). Use it on a CharacterBody3D/CharacterBody2D.\")" % _gd_string(str(method_name)))
+	code_lines.append("\t\tpush_warning(\"Physics Sensor: This node does not support %s(). Use it on a CharacterBody3D.\")" % _gd_string(str(method_name)))
 	code_lines.append("\t\t%s = true" % warned_var)
+
+	var speed_mult = _literal_number("speed_multiplier", 1.0)
+	var grip_mult = _literal_number("grip_multiplier", 1.0)
+	if surface_check and not (speed_mult != null and grip_mult != null and is_equal_approx(speed_mult, 1.0) and is_equal_approx(grip_mult, 1.0)):
+		if not member_vars.has(KART_CONST):
+			member_vars.append(KART_CONST)
+		code_lines.append("# Tell Vehicle Physics what it is driving on")
+		code_lines.append("if sensor_active:")
+		code_lines.append("\tLBKart.set_surface(self, %s, %s)" % [_num("speed_multiplier", 1.0), _num("grip_multiplier", 1.0)])
 
 	return {
 		"sensor_code": "\n".join(code_lines),

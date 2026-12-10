@@ -90,19 +90,27 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 		else:
 			code_lines.append("\t\t\t%s = 2  # Done" % phase_var)
 	else:
-		code_lines.append("\t\t\t%s = 1  # Enter active window" % phase_var)
 		code_lines.append("\t\t\tsensor_active = true")
+		# Duration may be a variable: decide at runtime whether there is an active
+		# window at all, so a zero duration still fires for exactly one tick.
+		code_lines.append("\t\t\tif %s > 0.0:" % duration_expr)
+		code_lines.append("\t\t\t\t%s = 1  # Enter active window" % phase_var)
+		if not repeat:
+			code_lines.append("\t\t\telse:")
+			code_lines.append("\t\t\t\t%s = 2  # Zero duration — done" % phase_var)
 
 	if not duration_is_zero:
-		# Phase 1: active window
+		# Phase 1: active window. Check expiry first so the window never runs an
+		# extra tick past its duration.
 		code_lines.append("\t1:")
-		code_lines.append("\t\tsensor_active = true")
 		code_lines.append("\t\tif %s >= %s:" % [elapsed_var, duration_expr])
 		code_lines.append("\t\t\t%s = 0.0" % elapsed_var)
 		if repeat:
 			code_lines.append("\t\t\t%s = 0  # Repeat: back to delay phase" % phase_var)
 		else:
 			code_lines.append("\t\t\t%s = 2  # Done" % phase_var)
+		code_lines.append("\t\telse:")
+		code_lines.append("\t\t\tsensor_active = true")
 
 	# Phase 2: done — sensor stays inactive forever (no-repeat)
 	code_lines.append("\t2:")

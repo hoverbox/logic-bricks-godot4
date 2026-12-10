@@ -15,7 +15,7 @@ func _init() -> void:
 func _initialize_properties() -> void:
 	properties = {
 		"navigation_agent_node_name": "NavigationAgent3D",
-		"behavior": "seek",                    # seek, flee, arrive, wander, maintain_distance, orbit, path_follow
+		"behavior": "seek",                    # seek, flee, arrive, wander, maintain_distance, orbit, path_follow (shown as "NavMesh")
 		"target_mode": "group",                # "group", "node_name", "vector_variable"
 		"target_name": "",                     # Group name or node name of target
 		"target_variable": "",     # Vector3 variable target
@@ -33,6 +33,7 @@ func _initialize_properties() -> void:
 		"face_target": false,                  # Whether to rotate toward target
 		"facing_axis": "+z",                   # Which axis points toward target
 		"use_navmesh_normal": false,           # Use navmesh surface normal for up direction
+		"corner_clearance": "0.3",             # NavMesh: how wide to swing around path corners
 		"self_terminate": false,               # Stop executing when target reached
 		"lock_y_velocity": true                # Lock Y axis velocity — keep true when paired with Character Actuator so jumps aren't cancelled
 	}
@@ -50,7 +51,7 @@ func get_property_definitions() -> Array:
 			"name": "behavior",
 			"type": TYPE_STRING,
 			"hint": PROPERTY_HINT_ENUM,
-			"hint_string": "Seek,Flee,Arrive,Wander,Maintain Distance,Orbit,Path Follow",
+			"hint_string": "Seek,Flee,Arrive,Wander,Maintain Distance,Orbit,NavMesh:path_follow",
 			"default": "seek"
 		},
 		{
@@ -141,6 +142,11 @@ func get_property_definitions() -> Array:
 			"default": "+z"
 		},
 		{
+			"name": "corner_clearance",
+			"type": TYPE_STRING,
+			"default": "0.3"
+		},
+		{
 			"name": "use_navmesh_normal",
 			"type": TYPE_BOOL,
 			"default": false
@@ -160,8 +166,8 @@ func get_property_definitions() -> Array:
 
 func get_tooltip_definitions() -> Dictionary:
 	return {
-		"_description": "Steers a node using reusable movement behaviors.\nSeek: move toward a target\nFlee: move away\nArrive: slow as the target is reached\nWander: move with changing randomized headings\nMaintain Distance: approach or retreat to hold a range\nOrbit: circle a target\nPath Follow: use NavigationAgent3D for obstacle-aware movement.",
-		"behavior": "Seek: move directly toward the target.\nFlee: move directly away.\nArrive: approach and smoothly slow near the target.\nWander: move without a target using randomized heading changes.\nMaintain Distance: move closer or farther to stay near a desired range.\nOrbit: circle the target while correcting toward an orbit radius.\nPath Follow: use NavigationAgent3D to navigate around obstacles.",
+		"_description": "Steers a node using reusable movement behaviors.\nSeek: move toward a target\nFlee: move away\nArrive: slow as the target is reached\nWander: move with changing randomized headings\nMaintain Distance: approach or retreat to hold a range\nOrbit: circle a target\nNavMesh: use NavigationAgent3D for obstacle-aware movement.",
+		"behavior": "Seek: move directly toward the target.\nFlee: move directly away.\nArrive: approach and smoothly slow near the target.\nWander: move without a target using randomized heading changes.\nMaintain Distance: move closer or farther to stay near a desired range.\nOrbit: circle the target while correcting toward an orbit radius.\nNavMesh: use NavigationAgent3D to navigate around obstacles.",
 		"target_mode": "How to find the target:\nGroup: find the nearest node in the named group\nNode Name: find a node anywhere in the scene tree by name",
 		"target_name": "Group name or node name to target.\nFor Group: the nearest node in this group will be used.\nFor Node Name: finds a node anywhere in the scene tree.",
 		"target_variable": "Name of a local or GlobalVars Vector3 variable containing the destination position.",
@@ -178,8 +184,9 @@ func get_tooltip_definitions() -> Dictionary:
 		"turn_speed": "Rotation speed in degrees/sec. 0 = instant. Accepts numbers, variable names, or math expressions.",
 		"face_target": "Rotate the node to face the target.",
 		"facing_axis": "Which local axis points toward the target.",
-		"use_navmesh_normal": "Align to navmesh surface normal (Path Follow only).",
-		"self_terminate": "Stop executing when target is reached.",
+		"use_navmesh_normal": "Align to navmesh surface normal (NavMesh only).",
+		"corner_clearance": "NavMesh only. How far (in meters) to swing wide of each corner on the path so the body does not clip it. 0 = hug corners exactly. Accepts numbers, variable names, or math expressions.",
+		"self_terminate": "Stop executing the rest of this chain once the target is reached (Arrive, NavMesh, and Seek toward a Vector Variable). Seek toward a Group or Node Name always stops at the Arrival Distance, so it doesn't need this.",
 		"lock_y_velocity": "Lock vertical (Y) velocity to zero when calculating movement direction.\nKeep ON (default) when paired with a Character Actuator — otherwise the target's height difference can bleed into the direction vector and fight gravity / jump velocity.\nTurn OFF only if you want the enemy to fly directly toward an airborne target.",
 	}
 
@@ -203,7 +210,7 @@ func get_field_visibility_rules(context_node: Node) -> Dictionary:
 		if true:
 			var prop_name = child
 			match prop_name:
-				"navigation_agent_node_name", "use_navmesh_normal":
+				"navigation_agent_node_name", "use_navmesh_normal", "corner_clearance":
 					shown[child] = (behavior == "path_follow")
 				"target_mode":
 					shown[child] = needs_target
@@ -246,6 +253,7 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 	var face_target = properties.get("face_target", false)
 	var facing_axis = properties.get("facing_axis", "+z")
 	var use_navmesh_normal = properties.get("use_navmesh_normal", false)
+	var corner_clearance = properties.get("corner_clearance", "0.3")
 	var self_terminate = properties.get("self_terminate", false)
 	var lock_y_velocity = properties.get("lock_y_velocity", true)
 
@@ -271,12 +279,12 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 			code_lines.append("pass  # Steering: no target name set")
 			return {"actuator_code": "\n".join(code_lines)}
 
-	# For path_follow, add an @export for the NavigationAgent3D and stuck-detection state
+	# For path_follow, cache the NavigationAgent3D and keep the path solver's state
 	var nav_var = "_nav_agent_%s" % chain_name
 	if behavior == "path_follow":
 		member_vars.append("var %s: NavigationAgent3D = null" % nav_var)
 		_append_find_node_helpers(member_vars)
-		member_vars.append("var _mt_stuck_offset_%s: Vector3 = Vector3.ZERO" % nav_var)
+		member_vars.append_array(_path_follow_member_vars(chain_name))
 
 	# Wander keeps its heading between physics frames.
 	if behavior == "wander":
@@ -301,9 +309,9 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 
 		"path_follow":
 			if target_mode == "vector_variable":
-				code_lines.append(_generate_vector_pathfinding_movement(chain_name, target_variable, nav_var, navigation_agent_node_name, arrival_distance, vel, acceleration, turn_speed, face_target, facing_axis, use_navmesh_normal, lock_y_velocity, self_terminate))
+				code_lines.append(_generate_vector_pathfinding_movement(chain_name, target_variable, nav_var, navigation_agent_node_name, arrival_distance, vel, acceleration, turn_speed, face_target, facing_axis, use_navmesh_normal, lock_y_velocity, self_terminate, corner_clearance))
 			else:
-				code_lines.append(_generate_pathfinding_movement(chain_name, target_mode, target_name, nav_var, navigation_agent_node_name, arrival_distance, vel, acceleration, turn_speed, face_target, facing_axis, use_navmesh_normal, lock_y_velocity, self_terminate))
+				code_lines.append(_generate_pathfinding_movement(chain_name, target_mode, target_name, nav_var, navigation_agent_node_name, arrival_distance, vel, acceleration, turn_speed, face_target, facing_axis, use_navmesh_normal, lock_y_velocity, self_terminate, corner_clearance))
 
 		_:
 			code_lines.append("pass  # Unknown behavior")
@@ -320,43 +328,39 @@ func _generate_direct_movement(behavior: String, target_mode: String, target_nam
 	var lines: Array[String] = []
 	var escaped = _gd_string(target_name)
 
-	# Find target based on mode
+	# Find target based on mode (only Node3D targets, never this node itself)
 	if target_mode == "node_name":
-		lines.append("var _nearest_target = get_tree().root.find_child(\"%s\", true, false)" % escaped)
-		lines.append("if _nearest_target and _nearest_target is Node3D:")
-		lines.append("\tvar _nearest_dist = global_position.distance_to(_nearest_target.global_position)")
+		lines.append("var _nearest_target = _lb_find_target(\"%s\")" % escaped)
+		lines.append("if not (_nearest_target is Node3D) or _nearest_target == self:")
+		lines.append("\t_nearest_target = null")
+		lines.append("var _nearest_dist = global_position.distance_to(_nearest_target.global_position) if _nearest_target else INF")
 	else:
-		# Group mode — find nearest in group
-		lines.append("var _targets = get_tree().get_nodes_in_group(\"%s\")" % escaped)
-		lines.append("if _targets.size() > 0:")
-		lines.append("\tvar _nearest_target = null")
-		lines.append("\tvar _nearest_dist = INF")
-		lines.append("\tfor _t in _targets:")
+		# Group mode — find nearest Node3D in group, excluding self
+		lines.append("var _nearest_target = null")
+		lines.append("var _nearest_dist = INF")
+		lines.append("for _t in get_tree().get_nodes_in_group(\"%s\"):" % escaped)
+		lines.append("\tif _t is Node3D and _t != self:")
 		lines.append("\t\tvar _dist = global_position.distance_to(_t.global_position)")
 		lines.append("\t\tif _dist < _nearest_dist:")
 		lines.append("\t\t\t_nearest_dist = _dist")
 		lines.append("\t\t\t_nearest_target = _t")
-		lines.append("\t")
-		lines.append("\tif _nearest_target:")
+	lines.append("if _nearest_target:")
 
-	var indent = "\t" if target_mode == "node_name" else "\t\t"
+	var indent = "\t"
 
 	var arrival_expr = _numeric_expr(arrival_dist)
 	var vel_expr = _numeric_expr(vel)
 	var accel_expr = _numeric_expr(accel)
 
-	# Check arrival / self-terminate
-	if terminate:
-		lines.append("%sif _nearest_dist <= (%s):" % [indent, arrival_expr])
-		lines.append("%s\treturn  # Target reached, self-terminate" % indent)
-
-	# Calculate movement direction
+	# Calculate movement direction. Seeking stops inside the arrival distance
+	# (velocity goes to zero) instead of returning early, which skipped the
+	# rest of the chain and left the old velocity running.
 	lines.append("%svar _to_target = _nearest_target.global_position - global_position" % indent)
 
 	if behavior == "flee":
 		lines.append("%svar _move_dir = -_to_target.normalized()" % indent)
 	else:
-		lines.append("%svar _move_dir = _to_target.normalized()" % indent)
+		lines.append("%svar _move_dir = _to_target.normalized() if _nearest_dist > (%s) else Vector3.ZERO" % [indent, arrival_expr])
 
 	# Lock Y if needed
 	if lock_y:
@@ -391,6 +395,8 @@ func _generate_direct_movement(behavior: String, target_mode: String, target_nam
 	lines.append("%sif _cb3d:" % indent)
 	lines.append("%s\t_cb3d.velocity.x = _new_vel.x" % indent)
 	lines.append("%s\t_cb3d.velocity.z = _new_vel.z" % indent)
+	if not lock_y:
+		lines.append("%s\t_cb3d.velocity.y = _new_vel.y" % indent)
 	lines.append("%selif _rb3d:" % indent)
 	if lock_y:
 		lines.append("%s\t_rb3d.linear_velocity = Vector3(_new_vel.x, _rb3d.linear_velocity.y, _new_vel.z)" % indent)
@@ -398,11 +404,17 @@ func _generate_direct_movement(behavior: String, target_mode: String, target_nam
 		lines.append("%s\t_rb3d.linear_velocity = _new_vel" % indent)
 	lines.append("%selse:" % indent)
 	lines.append("%s\tglobal_position += _new_vel * _delta" % indent)
+	# Target gone: stop the steering velocity instead of drifting on.
+	lines.append("else:")
+	lines.append("\tvar _stop_cb3d = (self as Node) as CharacterBody3D")
+	lines.append("\tif _stop_cb3d:")
+	lines.append("\t\t_stop_cb3d.velocity.x = 0.0")
+	lines.append("\t\t_stop_cb3d.velocity.z = 0.0")
 
 	return "\n".join(lines)
 
 
-func _generate_pathfinding_movement(chain_name: String, target_mode: String, target_name: String, nav_var: String, nav_node_name: String, arrival_dist, vel, accel, turn, face: bool, axis: String, use_normal: bool, lock_y: bool, terminate: bool) -> String:
+func _generate_pathfinding_movement(chain_name: String, target_mode: String, target_name: String, nav_var: String, nav_node_name: String, arrival_dist, vel, accel, turn, face: bool, axis: String, use_normal: bool, lock_y: bool, terminate: bool, corner_clearance = "0.3") -> String:
 	var lines: Array[String] = []
 	var escaped = _gd_string(target_name)
 
@@ -410,8 +422,9 @@ func _generate_pathfinding_movement(chain_name: String, target_mode: String, tar
 	lines.append("var _nav_name_%s = \"%s\"" % [chain_name, _gd_string(nav_node_name)])
 	lines.append("if _nav_name_%s.is_empty():" % chain_name)
 	lines.append("\tpush_warning(\"Steering: No NavigationAgent3D node name set\")")
-	lines.append("elif " + nav_var + " == null or " + nav_var + ".name != _nav_name_%s:" % chain_name)
-	lines.append("\tvar _found_nav_%s = _lb_find_node_in_current_scene(_nav_name_%s)" % [chain_name, chain_name])
+	lines.append("elif not is_instance_valid(" + nav_var + ") or " + nav_var + ".name != _nav_name_%s:" % chain_name)
+	lines.append("\t" + nav_var + " = null  # cleared first so a failed lookup never keeps a stale target")
+	lines.append("\tvar _found_nav_%s = _lb_find_target(_nav_name_%s, \"NavigationAgent3D\")" % [chain_name, chain_name])
 	lines.append("\tif _found_nav_%s is NavigationAgent3D:" % chain_name)
 	lines.append("\t\t" + nav_var + " = _found_nav_%s" % chain_name)
 	lines.append("\telif _found_nav_%s:" % chain_name)
@@ -423,7 +436,7 @@ func _generate_pathfinding_movement(chain_name: String, target_mode: String, tar
 
 	# Find target based on mode
 	if target_mode == "node_name":
-		lines.append("\tvar _nearest_target = get_tree().root.find_child(\"%s\", true, false)" % escaped)
+		lines.append("\tvar _nearest_target = _lb_find_target(\"%s\")" % escaped)
 		lines.append("\tif _nearest_target and _nearest_target is Node3D:")
 		lines.append("\t\tvar _nearest_dist = global_position.distance_to(_nearest_target.global_position)")
 	else:
@@ -433,6 +446,8 @@ func _generate_pathfinding_movement(chain_name: String, target_mode: String, tar
 		lines.append("\t\tvar _nearest_target = null")
 		lines.append("\t\tvar _nearest_dist = INF")
 		lines.append("\t\tfor _t in _targets:")
+		lines.append("\t\t\tif not (_t is Node3D) or _t == self:")
+		lines.append("\t\t\t\tcontinue  # only other Node3D members can be followed")
 		lines.append("\t\t\tvar _dist = global_position.distance_to(_t.global_position)")
 		lines.append("\t\t\tif _dist < _nearest_dist:")
 		lines.append("\t\t\t\t_nearest_dist = _dist")
@@ -441,73 +456,163 @@ func _generate_pathfinding_movement(chain_name: String, target_mode: String, tar
 		lines.append("\t\tif _nearest_target:")
 
 	var indent = "\t\t" if target_mode == "node_name" else "\t\t\t"
-
 	var arrival_expr = _numeric_expr(arrival_dist)
-	var vel_expr = _numeric_expr(vel)
-	var accel_expr = _numeric_expr(accel)
 
 	# Arrival check
 	if terminate:
 		lines.append("%sif _nearest_dist <= (%s):" % [indent, arrival_expr])
 		lines.append("%s\treturn  # Target reached, self-terminate" % indent)
 
-	lines.append("%s%s.target_position = _nearest_target.global_position + _mt_stuck_offset_%s" % [indent, nav_var, nav_var])
-	lines.append("%sif not %s.is_navigation_finished():" % [indent, nav_var])
-	lines.append("%s\tvar _next_pos = %s.get_next_path_position()" % [indent, nav_var])
-	lines.append("%s\tvar _move_dir = (_next_pos - global_position).normalized()" % indent)
-
-	if lock_y:
-		lines.append("%s\t_move_dir.y = 0.0" % indent)
-		lines.append("%s\t_move_dir = _move_dir.normalized()" % indent)
-
-	if _literal_gt_zero(accel):
-		lines.append("%s\tvar _target_vel = _move_dir * (%s)" % [indent, vel_expr])
-		lines.append("%s\tvar _current_vel = Vector3.ZERO" % indent)
-		lines.append("%s\tvar _cb3d = (self as Node) as CharacterBody3D" % indent)
-		lines.append("%s\tvar _rb3d = (self as Node) as RigidBody3D" % indent)
-		lines.append("%s\tif _cb3d:" % indent)
-		lines.append("%s\t\t_current_vel = Vector3(_cb3d.velocity.x, 0.0, _cb3d.velocity.z)" % indent)
-		lines.append("%s\telif _rb3d:" % indent)
-		lines.append("%s\t\t_current_vel = Vector3(_rb3d.linear_velocity.x, 0.0, _rb3d.linear_velocity.z)" % indent)
-		lines.append("%s\tvar _new_vel = _current_vel.move_toward(_target_vel, (%s) * _delta)" % [indent, accel_expr])
-	else:
-		lines.append("%s\tvar _new_vel = _move_dir * (%s)" % [indent, vel_expr])
-
-	if face:
-		var face_code = _generate_look_at_code("_next_pos", axis, turn)
-		for line in face_code.split("\n"):
-			lines.append("%s\t%s" % [indent, line])
-
-	if not _literal_gt_zero(accel):
-		lines.append("%s\tvar _cb3d = (self as Node) as CharacterBody3D" % indent)
-		lines.append("%s\tvar _rb3d = (self as Node) as RigidBody3D" % indent)
-	lines.append("%s\tif _cb3d:" % indent)
-	lines.append("%s\t\t_cb3d.velocity.x = _new_vel.x" % indent)
-	lines.append("%s\t\t_cb3d.velocity.z = _new_vel.z" % indent)
-	lines.append("%s\telif _rb3d:" % indent)
-	if lock_y:
-		lines.append("%s\t\t_rb3d.linear_velocity = Vector3(_new_vel.x, _rb3d.linear_velocity.y, _new_vel.z)" % indent)
-	else:
-		lines.append("%s\t\t_rb3d.linear_velocity = _new_vel" % indent)
-	lines.append("%s\telse:" % indent)
-	lines.append("%s\t\tglobal_position += _new_vel * _delta" % indent)
-
-	# Raycast stuck detection
-	lines.append("%s\tif _mt_stuck_offset_%s == Vector3.ZERO:" % [indent, nav_var])
-	lines.append("%s\t\tvar _ray_params = PhysicsRayQueryParameters3D.new()" % indent)
-	lines.append("%s\t\t_ray_params.from = global_position + Vector3.UP * 0.5" % indent)
-	lines.append("%s\t\t_ray_params.to = _ray_params.from + _move_dir * 1.5" % indent)
-	lines.append("%s\t\t_ray_params.exclude = [get_rid(), _nearest_target.get_rid()]" % indent)
-	lines.append("%s\t\tvar _ray_hit = get_world_3d().direct_space_state.intersect_ray(_ray_params)" % indent)
-	lines.append("%s\t\tif _ray_hit:" % indent)
-	lines.append("%s\t\t\tvar _perp = _move_dir.cross(Vector3.UP).normalized()" % indent)
-	lines.append("%s\t\t\tvar _side = 1.0 if randf() > 0.5 else -1.0" % indent)
-	lines.append("%s\t\t\t_mt_stuck_offset_%s = _perp * _side * randf_range(1.5, 3.0)" % [indent, nav_var])
-	lines.append("%selse:" % indent)
-	lines.append("%s\tif %s.is_navigation_finished():" % [indent, nav_var])
-	lines.append("%s\t\t_mt_stuck_offset_%s = Vector3.ZERO" % [indent, nav_var])
-
+	_append_path_follow_solver(lines, indent, chain_name, nav_var, "_nearest_target.global_position", vel, accel, turn, face, axis, lock_y, corner_clearance)
 	return "\n".join(lines)
+
+
+## NavMesh solver shared by the target and Vector Variable modes.
+## Appends generated code (at `indent`) that steers along the NavigationAgent3D path.
+##  - Repaths only when the goal moves (setting target_position always forces a repath).
+##  - Advances waypoints by flat XZ distance, so a body whose origin sits below or above
+##    the navmesh surface still "reaches" a corner instead of grinding against it.
+##  - Swings wide of path corners by Corner Clearance (clamped to the navmesh).
+##  - Slides along walls it is touching instead of pushing into them.
+##  - Detects real lack of progress and recovers (skip corner, sidestep along the wall, repath).
+func _append_path_follow_solver(lines: Array[String], indent: String, chain_name: String, nav_var: String, goal_expr: String, vel, accel, turn, face: bool, axis: String, lock_y: bool, corner_clearance) -> void:
+	var p := "_pf_%s" % chain_name
+	var vel_expr = _numeric_expr(vel)
+	var accel_expr = _numeric_expr(accel)
+	var clearance_expr = _numeric_expr(corner_clearance)
+	var I := indent
+	lines.append("%svar _pf_goal: Vector3 = %s" % [I, goal_expr])
+	lines.append("%svar _pf_cb = (self as Node) as CharacterBody3D" % I)
+	lines.append("%svar _pf_rb = (self as Node) as RigidBody3D" % I)
+	# Repath only when the goal really moved (or after a stuck recovery).
+	lines.append("%s# Only ask for a new path when the goal has moved (every request recalculates it)" % I)
+	lines.append("%sif not %s_has_goal or Vector2(_pf_goal.x - %s_goal.x, _pf_goal.z - %s_goal.z).length() > 0.25 or absf(_pf_goal.y - %s_goal.y) > 1.0:" % [I, p, p, p, p])
+	lines.append("%s\t%s.target_position = _pf_goal" % [I, nav_var])
+	lines.append("%s\t%s_goal = _pf_goal" % [I, p])
+	lines.append("%s\t%s_has_goal = true" % [I, p])
+	lines.append("%sif not %s.is_navigation_finished():" % [I, nav_var])
+	var J := I + "\t"
+	lines.append("%s%s.get_next_path_position()  # keeps the agent's path up to date" % [J, nav_var])
+	lines.append("%svar _pf_path: PackedVector3Array = %s.get_current_navigation_path()" % [J, nav_var])
+	lines.append("%sif _pf_path.size() > 0:" % J)
+	var K := J + "\t"
+	lines.append("%svar _pf_here = Vector2(global_position.x, global_position.z)" % K)
+	lines.append("%svar _pf_reach = clampf(%s.path_desired_distance, 0.15, 0.5)" % [K, nav_var])
+	lines.append("%svar _pf_i: int = clampi(%s.get_current_navigation_path_index(), 0, _pf_path.size() - 1)" % [K, nav_var])
+	# Waypoint advancement on the ground plane: close enough, or already past the corner.
+	lines.append("%s# Skip path corners we are on top of or already past (measured flat, ignoring height)" % K)
+	lines.append("%swhile _pf_i < _pf_path.size() - 1:" % K)
+	lines.append("%s\tvar _pf_wp = Vector2(_pf_path[_pf_i].x, _pf_path[_pf_i].z)" % K)
+	lines.append("%s\tvar _pf_from = Vector2(_pf_path[_pf_i - 1].x, _pf_path[_pf_i - 1].z) if _pf_i > 0 else _pf_here" % K)
+	lines.append("%s\tvar _pf_in = _pf_wp - _pf_from" % K)
+	lines.append("%s\tif _pf_here.distance_to(_pf_wp) <= _pf_reach or (_pf_i > 0 and _pf_in.length_squared() > 0.0001 and _pf_in.dot(_pf_here - _pf_wp) > 0.0):" % K)
+	lines.append("%s\t\t_pf_i += 1" % K)
+	lines.append("%s\telse:" % K)
+	lines.append("%s\t\tbreak" % K)
+	lines.append("%svar _pf_aim: Vector3 = _pf_path[_pf_i]" % K)
+	# Corner clearance: push the aim point to the outside of the turn.
+	lines.append("%s# Swing wide of the corner so the body does not clip it" % K)
+	lines.append("%svar _pf_clear = maxf(0.0, float(%s))" % [K, clearance_expr])
+	lines.append("%sif _pf_clear > 0.0 and _pf_i < _pf_path.size() - 1:" % K)
+	lines.append("%s\tvar _pf_d_in = Vector2(_pf_aim.x, _pf_aim.z) - (Vector2(_pf_path[_pf_i - 1].x, _pf_path[_pf_i - 1].z) if _pf_i > 0 else _pf_here)" % K)
+	lines.append("%s\tvar _pf_d_out = Vector2(_pf_path[_pf_i + 1].x, _pf_path[_pf_i + 1].z) - Vector2(_pf_aim.x, _pf_aim.z)" % K)
+	lines.append("%s\tif _pf_d_in.length_squared() > 0.0001 and _pf_d_out.length_squared() > 0.0001:" % K)
+	lines.append("%s\t\tvar _pf_out = _pf_d_in.normalized() - _pf_d_out.normalized()" % K)
+	lines.append("%s\t\tif _pf_out.length_squared() > 0.0001:" % K)
+	lines.append("%s\t\t\t_pf_out = _pf_out.normalized() * _pf_clear" % K)
+	lines.append("%s\t\t\t_pf_aim = NavigationServer3D.map_get_closest_point(%s.get_navigation_map(), _pf_aim + Vector3(_pf_out.x, 0.0, _pf_out.y))" % [K, nav_var])
+	lines.append("%svar _pf_dir: Vector3 = _pf_aim - global_position" % K)
+	if lock_y:
+		lines.append("%s_pf_dir.y = 0.0" % K)
+	lines.append("%s_pf_dir = _pf_dir.normalized()" % K)
+	# Wall sliding: drop the part of the heading that pushes into a wall we touched last frame.
+	lines.append("%s# Touching a wall? Slide along it instead of pushing into it" % K)
+	lines.append("%svar _pf_wall := Vector3.ZERO" % K)
+	lines.append("%sif _pf_cb:" % K)
+	lines.append("%s\tfor _pf_c in _pf_cb.get_slide_collision_count():" % K)
+	lines.append("%s\t\tvar _pf_n: Vector3 = _pf_cb.get_slide_collision(_pf_c).get_normal()" % K)
+	lines.append("%s\t\tif _pf_n.dot(_pf_cb.up_direction) < 0.7:" % K)
+	lines.append("%s\t\t\t_pf_n.y = 0.0" % K)
+	lines.append("%s\t\t\tif _pf_n.length_squared() > 0.0001:" % K)
+	lines.append("%s\t\t\t\t_pf_n = _pf_n.normalized()" % K)
+	lines.append("%s\t\t\t\t_pf_wall += _pf_n" % K)
+	lines.append("%s\t\t\t\tvar _pf_into = _pf_dir.dot(_pf_n)" % K)
+	lines.append("%s\t\t\t\tif _pf_into < 0.0:" % K)
+	lines.append("%s\t\t\t\t\t_pf_dir -= _pf_n * _pf_into" % K)
+	lines.append("%s\t\t\t\t\t_pf_dir += _pf_n * 0.2" % K)
+	lines.append("%s\tif _pf_dir.length_squared() > 0.0001:" % K)
+	lines.append("%s\t\t_pf_dir = _pf_dir.normalized()" % K)
+	# Stuck recovery: moving much slower than asked for a moment.
+	lines.append("%s# Stuck? Sidestep along the wall for a moment, then ask for a fresh path" % K)
+	lines.append("%sif %s_unstick > 0.0:" % [K, p])
+	lines.append("%s\t%s_unstick -= _delta" % [K, p])
+	lines.append("%s\t_pf_dir = %s_unstick_dir" % [K, p])
+	lines.append("%svar _pf_moved := -1.0" % K)
+	lines.append("%sif _pf_cb:" % K)
+	lines.append("%s\t_pf_moved = Vector2(_pf_cb.get_real_velocity().x, _pf_cb.get_real_velocity().z).length()" % K)
+	lines.append("%selif _pf_rb:" % K)
+	lines.append("%s\t_pf_moved = Vector2(_pf_rb.linear_velocity.x, _pf_rb.linear_velocity.z).length()" % K)
+	lines.append("%sif _pf_moved >= 0.0 and %s_unstick <= 0.0 and %s_asked > 0.2 and _pf_moved < %s_asked * 0.25:" % [K, p, p, p])
+	lines.append("%s\t%s_stuck += _delta" % [K, p])
+	lines.append("%selse:" % K)
+	lines.append("%s\t%s_stuck = maxf(0.0, %s_stuck - _delta)" % [K, p, p])
+	lines.append("%sif %s_stuck > 0.3:" % [K, p])
+	lines.append("%s\t%s_stuck = 0.0" % [K, p])
+	lines.append("%s\t%s_has_goal = false  # repath next frame" % [K, p])
+	lines.append("%s\tvar _pf_side = Vector3(_pf_dir.z, 0.0, -_pf_dir.x)" % K)
+	lines.append("%s\tif _pf_wall.length_squared() > 0.0001:" % K)
+	lines.append("%s\t\t_pf_wall = _pf_wall.normalized()" % K)
+	lines.append("%s\t\t_pf_side = Vector3(_pf_wall.z, 0.0, -_pf_wall.x)" % K)
+	lines.append("%s\tvar _pf_toward: Vector3 = _pf_path[mini(_pf_i + 1, _pf_path.size() - 1)] - global_position" % K)
+	lines.append("%s\tif _pf_side.dot(_pf_toward) < 0.0 or (absf(_pf_side.dot(_pf_toward)) < 0.01 and randf() < 0.5):" % K)
+	lines.append("%s\t\t_pf_side = -_pf_side" % K)
+	lines.append("%s\t%s_unstick_dir = (_pf_side + _pf_wall * 0.5).normalized()" % [K, p])
+	lines.append("%s\t%s_unstick = 0.35" % [K, p])
+	lines.append("%s\t_pf_dir = %s_unstick_dir" % [K, p])
+	# Velocity
+	if _literal_gt_zero(accel):
+		lines.append("%svar _pf_target_vel = _pf_dir * (%s)" % [K, vel_expr])
+		lines.append("%svar _pf_cur := Vector3.ZERO" % K)
+		lines.append("%sif _pf_cb:" % K)
+		lines.append("%s\t_pf_cur = Vector3(_pf_cb.velocity.x, 0.0, _pf_cb.velocity.z)" % K)
+		lines.append("%selif _pf_rb:" % K)
+		lines.append("%s\t_pf_cur = Vector3(_pf_rb.linear_velocity.x, 0.0, _pf_rb.linear_velocity.z)" % K)
+		lines.append("%svar _new_vel = _pf_cur.move_toward(_pf_target_vel, (%s) * _delta)" % [K, accel_expr])
+	else:
+		lines.append("%svar _new_vel = _pf_dir * (%s)" % [K, vel_expr])
+	lines.append("%s%s_asked = Vector2(_new_vel.x, _new_vel.z).length()" % [K, p])
+	if face:
+		for line in _generate_look_at_code("(global_position + Vector3(_pf_dir.x, 0.0, _pf_dir.z))", axis, turn).split("\n"):
+			lines.append(K + line)
+	lines.append("%sif _pf_cb:" % K)
+	lines.append("%s\t_pf_cb.velocity.x = _new_vel.x" % K)
+	lines.append("%s\t_pf_cb.velocity.z = _new_vel.z" % K)
+	lines.append("%selif _pf_rb:" % K)
+	if lock_y:
+		lines.append("%s\t_pf_rb.linear_velocity = Vector3(_new_vel.x, _pf_rb.linear_velocity.y, _new_vel.z)" % K)
+	else:
+		lines.append("%s\t_pf_rb.linear_velocity = _new_vel" % K)
+	lines.append("%selse:" % K)
+	lines.append("%s\tglobal_position += _new_vel * _delta" % K)
+	lines.append("%selse:" % I)
+	lines.append("%s\t%s_stuck = 0.0" % [I, p])
+	lines.append("%s\t%s_unstick = 0.0" % [I, p])
+	lines.append("%s\t%s_asked = 0.0" % [I, p])
+
+
+func _path_follow_member_vars(chain_name: String) -> Array[String]:
+	var p := "_pf_%s" % chain_name
+	return [
+		"var %s_goal: Vector3 = Vector3.ZERO" % p,
+		"var %s_has_goal: bool = false" % p,
+		"var %s_stuck: float = 0.0" % p,
+		"var %s_unstick: float = 0.0" % p,
+		"var %s_unstick_dir: Vector3 = Vector3.ZERO" % p,
+		"var %s_asked: float = 0.0" % p,
+	]
+
+
+
 
 
 
@@ -579,7 +684,7 @@ func _generate_advanced_movement(behavior: String, target_mode: String, target_n
 	var lines: Array[String] = []
 	var escaped = _gd_string(target_name)
 	if target_mode == "node_name":
-		lines.append("var _nearest_target = get_tree().root.find_child(\"%s\", true, false)" % escaped)
+		lines.append("var _nearest_target = _lb_find_target(\"%s\")" % escaped)
 		lines.append("if _nearest_target and _nearest_target is Node3D:")
 		_append_advanced_body(lines, "\t", behavior, "_nearest_target.global_position", arrival_dist, slowing_dist, desired_dist, tolerance, orbit_dist, orbit_direction, vel, accel, turn, face, axis, lock_y, terminate)
 	else:
@@ -624,6 +729,19 @@ func _generate_wander_movement(chain_name: String, amount, frequency, vel, accel
 	lines.append("\tvar _wander_turn = deg_to_rad(randf_range(-absf(float(%s)), absf(float(%s))))" % [amount_expr, amount_expr])
 	lines.append("\t%s = %s.rotated(Vector3.UP, _wander_turn).normalized()" % [dir_var, dir_var])
 	lines.append("\t%s = maxf(float(%s), 0.01)" % [timer_var, frequency_expr])
+	# Test the body's collision shape before committing to this heading.
+	# Reverse out of a blocked direction; ordinary wander turns resume afterward.
+	lines.append("var _wander_body = (self as Node) as PhysicsBody3D")
+	lines.append("if _wander_body:")
+	lines.append("\tvar _wander_hit = KinematicCollision3D.new()")
+	lines.append("\tvar _wander_motion = %s * float(%s) * _delta" % [dir_var, vel_expr])
+	lines.append("\tif _wander_body.test_move(global_transform, _wander_motion, _wander_hit):")
+	lines.append("\t\tvar _wander_normal = _wander_hit.get_normal()")
+	lines.append("\t\tvar _wander_character = _wander_body as CharacterBody3D")
+	lines.append("\t\tvar _wander_floor_angle = _wander_character.floor_max_angle if _wander_character else PI / 4.0")
+	lines.append("\t\tif absf(_wander_normal.y) < cos(_wander_floor_angle) and _wander_motion.dot(_wander_normal) < -0.000001:")
+	lines.append("\t\t\t%s = -%s" % [dir_var, dir_var])
+	lines.append("\t\t\t%s = maxf(float(%s), 0.01)" % [timer_var, frequency_expr])
 	lines.append("var _move_dir = %s" % dir_var)
 	if lock_y:
 		lines.append("_move_dir.y = 0.0")
@@ -657,29 +775,29 @@ func _generate_wander_movement(chain_name: String, amount, frequency, vel, accel
 func _generate_look_at_code(target_pos: String, axis: String, turn_speed) -> String:
 	var lines: Array[String] = []
 
-	# Determine which axis points forward
-	var axis_vector = "Vector3.FORWARD"
+	# Yaw that turns the chosen local axis toward the flat direction d.
+	# A Y rotation of a turns -Z into (-sin a, 0, -cos a), so -Z faces d at
+	# atan2(-d.x, -d.z); the other axes are fixed offsets from that. Instant and
+	# smoothed turning use this same convention. (+Y/-Y cannot face a flat
+	# direction by turning around Y, so they keep Godot's -Z.)
+	var yaw_offset = "0.0"
 	match axis:
-		"+x": axis_vector = "Vector3.RIGHT"
-		"-x": axis_vector = "Vector3.LEFT"
-		"+y": axis_vector = "Vector3.UP"
-		"-y": axis_vector = "Vector3.DOWN"
-		"+z": axis_vector = "Vector3.FORWARD"
-		"-z": axis_vector = "Vector3.BACK"
+		"+z": yaw_offset = "PI"
+		"+x": yaw_offset = "PI / 2.0"
+		"-x": yaw_offset = "-PI / 2.0"
 
 	lines.append("var _look_dir = %s - global_position" % target_pos)
 	lines.append("_look_dir.y = 0.0  # Only rotate around Y axis")
 	lines.append("if _look_dir.length() > 0.001:")
+	lines.append("\tvar _target_angle = atan2(-_look_dir.x, -_look_dir.z) + %s" % yaw_offset)
 
 	if _literal_gt_zero(turn_speed):
 		# Gradual rotation
 		var turn_expr = _numeric_expr(turn_speed)
-		lines.append("\tvar _target_angle = atan2(_look_dir.x, _look_dir.z)")
-		lines.append("\tvar _current_angle = rotation.y")
-		lines.append("\trotation.y = lerp_angle(_current_angle, _target_angle, deg_to_rad(%s) * _delta)" % turn_expr)
+		lines.append("\trotation.y = lerp_angle(rotation.y, _target_angle, clampf(deg_to_rad(%s) * _delta, 0.0, 1.0))" % turn_expr)
 	else:
 		# Instant rotation
-		lines.append("\tlook_at(global_position + _look_dir, Vector3.UP)")
+		lines.append("\trotation.y = _target_angle")
 
 	return "\n".join(lines)
 
@@ -746,52 +864,22 @@ func _generate_vector_direct_movement(behavior: String, variable_name: String, a
 	return "\n".join(lines)
 
 
-func _generate_vector_pathfinding_movement(chain_name: String, variable_name: String, nav_var: String, nav_node_name: String, arrival_dist, vel, accel, turn, face: bool, axis: String, use_normal: bool, lock_y: bool, terminate: bool) -> String:
+func _generate_vector_pathfinding_movement(chain_name: String, variable_name: String, nav_var: String, nav_node_name: String, arrival_dist, vel, accel, turn, face: bool, axis: String, use_normal: bool, lock_y: bool, terminate: bool, corner_clearance = "0.3") -> String:
 	var lines: Array[String] = []
 	lines.append("var _nav_name_%s = \"%s\"" % [chain_name, _gd_string(nav_node_name)])
-	lines.append("if %s == null or %s.name != _nav_name_%s:" % [nav_var, nav_var, chain_name])
-	lines.append("\tvar _found_nav_%s = _lb_find_node_in_current_scene(_nav_name_%s)" % [chain_name, chain_name])
+	lines.append("if not is_instance_valid(%s) or %s.name != _nav_name_%s:" % [nav_var, nav_var, chain_name])
+	lines.append("\t%s = null  # cleared first so a failed lookup never keeps a stale target" % nav_var)
+	lines.append("\tvar _found_nav_%s = _lb_find_target(_nav_name_%s, \"NavigationAgent3D\")" % [chain_name, chain_name])
 	lines.append("\tif _found_nav_%s is NavigationAgent3D:" % chain_name)
 	lines.append("\t\t%s = _found_nav_%s" % [nav_var, chain_name])
 	lines.append_array(_generate_vector_resolve_lines(variable_name, "_target_position"))
 	lines.append("if %s and _target_position is Vector3:" % nav_var)
 	var indent := "\t"
 	var arrival_expr = _numeric_expr(arrival_dist)
-	var vel_expr = _numeric_expr(vel)
-	var accel_expr = _numeric_expr(accel)
 	if terminate:
 		lines.append("%sif global_position.distance_to(_target_position) <= (%s):" % [indent, arrival_expr])
 		lines.append("%s\treturn" % indent)
-	lines.append("%s%s.target_position = _target_position + _mt_stuck_offset_%s" % [indent, nav_var, nav_var])
-	lines.append("%sif not %s.is_navigation_finished():" % [indent, nav_var])
-	lines.append("%s\tvar _next_pos = %s.get_next_path_position()" % [indent, nav_var])
-	lines.append("%s\tvar _move_dir = (_next_pos - global_position).normalized()" % indent)
-	if lock_y:
-		lines.append("%s\t_move_dir.y = 0.0" % indent)
-		lines.append("%s\t_move_dir = _move_dir.normalized()" % indent)
-	if _literal_gt_zero(accel):
-		lines.append("%s\tvar _target_vel = _move_dir * (%s)" % [indent, vel_expr])
-		lines.append("%s\tvar _cb3d = (self as Node) as CharacterBody3D" % indent)
-		lines.append("%s\tvar _rb3d = (self as Node) as RigidBody3D" % indent)
-		lines.append("%s\tvar _current_vel = _cb3d.velocity if _cb3d else (_rb3d.linear_velocity if _rb3d else Vector3.ZERO)" % indent)
-		lines.append("%s\tvar _new_vel = _current_vel.move_toward(_target_vel, (%s) * _delta)" % [indent, accel_expr])
-	else:
-		lines.append("%s\tvar _new_vel = _move_dir * (%s)" % [indent, vel_expr])
-		lines.append("%s\tvar _cb3d = (self as Node) as CharacterBody3D" % indent)
-		lines.append("%s\tvar _rb3d = (self as Node) as RigidBody3D" % indent)
-	if face:
-		for line in _generate_look_at_code("_next_pos", axis, turn).split("\n"):
-			lines.append("%s\t%s" % [indent, line])
-	lines.append("%s\tif _cb3d:" % indent)
-	lines.append("%s\t\t_cb3d.velocity.x = _new_vel.x" % indent)
-	lines.append("%s\t\t_cb3d.velocity.z = _new_vel.z" % indent)
-	lines.append("%s\telif _rb3d:" % indent)
-	if lock_y:
-		lines.append("%s\t\t_rb3d.linear_velocity = Vector3(_new_vel.x, _rb3d.linear_velocity.y, _new_vel.z)" % indent)
-	else:
-		lines.append("%s\t\t_rb3d.linear_velocity = _new_vel" % indent)
-	lines.append("%s\telse:" % indent)
-	lines.append("%s\t\tglobal_position += _new_vel * _delta" % indent)
+	_append_path_follow_solver(lines, indent, chain_name, nav_var, "_target_position", vel, accel, turn, face, axis, lock_y, corner_clearance)
 	lines.append("else:")
 	lines.append("\tpush_warning(\"Steering: NavigationAgent3D or Vector3 variable '%s' is unavailable\")" % _gd_string(str(variable_name)))
 	return "\n".join(lines)

@@ -66,8 +66,6 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 	var speed_raw = properties.get("speed_scale", "1.0")
 	var target_name = str(properties.get("target_node", "")).strip_edges()
 	var speed_expr = _speed_to_expr(speed_raw)
-	var is_literal = _is_literal_number(speed_raw)
-	var literal_speed = float(str(speed_raw)) if is_literal and not str(speed_raw).strip_edges().is_empty() else 1.0
 	var label = _safe_label(chain_name)
 	var sprite_var = "_sprite_anim_2d_%s" % label
 
@@ -89,8 +87,8 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 		"pause":
 			code_lines.append("\t%s.pause()" % sprite_var)
 		_:
-			if not is_literal or absf(literal_speed - 1.0) > 0.0001:
-				code_lines.append("\t%s.speed_scale = %s" % [sprite_var, speed_expr])
+			# Always assigned so a normal-speed action resets an earlier slow/fast one.
+			code_lines.append("\t%s.speed_scale = %s" % [sprite_var, speed_expr])
 			if anim_name.strip_edges().is_empty():
 				code_lines.append("\t%s.play()" % sprite_var)
 			else:
@@ -110,26 +108,18 @@ func _append_find_animated_sprite_2d_helpers(member_vars: Array[String]) -> void
 	member_vars.append("\t# type checks at parse time when this generated script extends CharacterBody2D.")
 	member_vars.append("\tif node_name.is_empty():")
 	member_vars.append("\t\treturn _lb_find_first_animated_sprite_2d(self)")
-	member_vars.append("\treturn _lb_find_animated_sprite_2d_recursive(get_tree().root, node_name)")
+	member_vars.append("\t# Own children first, so two copies of an enemy each drive their own sprite.")
+	member_vars.append("\treturn _lb_find_target(node_name, \"AnimatedSprite2D\")")
 	member_vars.append("")
 	member_vars.append("func _lb_find_first_animated_sprite_2d(root: Node):")
 	member_vars.append("\tif root == null:")
 	member_vars.append("\t\treturn null")
+	member_vars.append("\tif root is AnimatedSprite2D:  # blank Target Node means self first")
+	member_vars.append("\t\treturn root")
 	member_vars.append("\tfor child in root.get_children():")
 	member_vars.append("\t\tif child is AnimatedSprite2D:")
 	member_vars.append("\t\t\treturn child")
 	member_vars.append("\t\tvar found = _lb_find_first_animated_sprite_2d(child)")
-	member_vars.append("\t\tif found:")
-	member_vars.append("\t\t\treturn found")
-	member_vars.append("\treturn null")
-	member_vars.append("")
-	member_vars.append("func _lb_find_animated_sprite_2d_recursive(root: Node, node_name: String):")
-	member_vars.append("\tif root == null:")
-	member_vars.append("\t\treturn null")
-	member_vars.append("\tif root is AnimatedSprite2D and root.name == node_name:")
-	member_vars.append("\t\treturn root")
-	member_vars.append("\tfor child in root.get_children():")
-	member_vars.append("\t\tvar found = _lb_find_animated_sprite_2d_recursive(child, node_name)")
 	member_vars.append("\t\tif found:")
 	member_vars.append("\t\t\treturn found")
 	member_vars.append("\treturn null")

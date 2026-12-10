@@ -100,7 +100,7 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 	var source := str(properties.get("source", "node_name")).to_lower().replace(" ", "_")
 	var source_node_name := str(properties.get("source_node_name", "")).strip_edges()
 	var variable_name := str(properties.get("variable_name", "")).strip_edges()
-	var store_as := _sanitize_identifier(str(properties.get("store_as", "")).strip_edges())
+	var store_as := str(properties.get("store_as", "")).strip_edges()
 	var fallback_value := str(properties.get("fallback_value", "")).strip_edges()
 
 	var validation_errors: Array[String] = []
@@ -110,15 +110,24 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 		validation_errors.append("Variable Name is empty")
 	if store_as.is_empty():
 		validation_errors.append("Store As is empty")
+	elif not _destination_identifier_problem(store_as).is_empty():
+		# Rejected instead of silently rewritten, which would store into a
+		# different variable than the one typed.
+		validation_errors.append("Store As %s" % _destination_identifier_problem(store_as))
 	if not validation_errors.is_empty():
-		return {"actuator_code": "push_warning(\"Get Variable: %s. Open the brick and fill in the missing field(s).\")" % ", ".join(validation_errors)}
+		return {"actuator_code": "push_warning(\"Get Variable: %s. Open the brick and fill in the missing field(s).\")" % _gd_string(", ".join(validation_errors))}
 
 	var label := _unique_label(chain_name)
 	var source_var := "_%s_source" % label
 	var value_var := "_%s_value" % label
 	var found_var := "_%s_found" % label
 	var member_vars: Array[String] = []
-	if not _node_has_logic_variable(node, store_as):
+	# Store As can name a global. If this script doesn't tick it "Use in this
+	# script", write straight into GlobalVars instead of making a local copy
+	# that would quietly hide the global from other scripts.
+	var store_in_globals := _is_project_global_variable(store_as) and not _node_has_logic_variable(node, store_as)
+	var store_fmt := "get_node(\"/root/GlobalVars\").set(\"%s\", %%s)" % _gd_string(store_as) if store_in_globals else "%s = %%s" % store_as
+	if not store_in_globals and not _node_has_logic_variable(node, store_as):
 		member_vars.append("var %s = null" % store_as)
 	var code_lines: Array[String] = []
 
@@ -135,12 +144,8 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 				code_lines.append("push_warning(\"Get Variable: Source is Node Name, but no source node name is set\")")
 			else:
 				var safe_node_name := _gd_string(source_node_name)
-				code_lines.append("var _%s_node_name := \"%s\"" % [label, safe_node_name])
-				code_lines.append("var _%s_scene_root := get_tree().current_scene" % label)
-				code_lines.append("if _%s_scene_root:" % label)
-				code_lines.append("\t%s = _%s_scene_root.find_child(_%s_node_name, true, false)" % [source_var, label, label])
-				code_lines.append("if %s == null:" % source_var)
-				code_lines.append("\t%s = get_tree().root.find_child(_%s_node_name, true, false)" % [source_var, label])
+				code_lines.append("%s = _lb_find_target(\"%s\")" % [source_var, safe_node_name])
+				_append_target_finder(member_vars)
 
 	code_lines.append("if %s:" % source_var)
 	code_lines.append("\tvar %s = null" % value_var)
@@ -149,18 +154,18 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 	code_lines.append("\t\t%s = %s.get(\"%s\")" % [value_var, source_var, _gd_string(variable_name)])
 	code_lines.append("\t\t%s = true" % found_var)
 	code_lines.append("\tif %s:" % found_var)
-	code_lines.append("\t\t%s = %s" % [store_as, value_var])
+	code_lines.append("\t\t" + store_fmt % value_var)
 	code_lines.append("\telse:")
 	if fallback_value.is_empty():
 		code_lines.append("\t\tpush_warning(\"Get Variable: variable '%s' was not found on the source node\")" % _gd_string(variable_name))
 	else:
-		code_lines.append("\t\t%s = %s" % [store_as, _parse_value(fallback_value)])
+		code_lines.append("\t\t" + store_fmt % _parse_value(fallback_value))
 		code_lines.append("\t\tpush_warning(\"Get Variable: variable '%s' was not found; using fallback value\")" % _gd_string(variable_name))
 	code_lines.append("else:")
 	if fallback_value.is_empty():
 		code_lines.append("\tpush_warning(\"Get Variable: source node was not found\")")
 	else:
-		code_lines.append("\t%s = %s" % [store_as, _parse_value(fallback_value)])
+		code_lines.append("\t" + store_fmt % _parse_value(fallback_value))
 		code_lines.append("\tpush_warning(\"Get Variable: source node was not found; using fallback value\")")
 
 	return {"actuator_code": "\n".join(code_lines), "member_vars": member_vars}

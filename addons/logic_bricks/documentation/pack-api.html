@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta content="width=device-width,initial-scale=1" name="viewport"/>
+<meta content="The stable API brick packs can rely on: brick methods, helpers, generate_code() keys, property definition keys and runtime helpers." name="description"/>
+<title>
+   Brick Pack API | Logic Bricks Documentation
+  </title>
+<link href="https://brithe3dguy.com/logic-bricks/docs/pack-api.html" rel="canonical"/>
+<link href="assets/css/site.css" rel="stylesheet"/>
+<link href="assets/images/favicon.svg" rel="icon" type="image/svg+xml"/>
+<meta content="#0A0A0F" name="theme-color"/>
+<meta content="website" property="og:type"/>
+<meta content="Brick Pack API | Bri The 3D Guy" property="og:title"/>
+<meta content="Official Logic Bricks documentation for Godot 4." property="og:description"/>
+<meta content="https://brithe3dguy.com/logic-bricks/docs/pack-api.html" property="og:url"/>
+<meta content="https://brithe3dguy.com/images/bricks_thumb.png" property="og:image"/>
+</head>
+<body class="general" data-page="pack-api.html">
+<div data-site-header="">
+</div>
+<div class="layout">
+<aside data-site-sidebar="">
+</aside>
+<main class="content">
+<nav aria-label="Breadcrumb" class="breadcrumb">
+<a href="index.html">Home</a>
+<span aria-hidden="true">›</span>
+<a href="brick-packs.html">Brick Packs</a>
+<span aria-hidden="true">›</span>
+<span aria-current="page">Brick Pack API</span>
+</nav>
+<section class="hero">
+<div aria-hidden="true" class="hero-category-mark">Logic Bricks Manual</div>
+<div class="eyebrow">Reference for pack authors</div>
+<h1>Brick Pack API</h1>
+<p class="lead">
+      Everything on this page is promised to keep working for brick packs. Anything not listed here, including other <code>_underscore</code> methods of the brick base class, may change in any update.
+     </p>
+<div aria-label="Page information" class="page-reading-meta">
+<span>◷ 8 min read</span>
+<span>Pack API version 1</span>
+</div>
+</section>
+
+<section>
+<h2 id="version">Pack API version</h2>
+<p>
+      The current pack API version is <strong>1</strong> (<code>BrickRegistry.PACK_API_VERSION</code>). A pack states the version it was written for in its manifest (<code>api_version=1</code>). The number only goes up when something on this page changes in a way that breaks existing packs; additions don't change it. Each change gets a "Pack API" entry in the changelog that says what changed and how to update a pack.
+     </p>
+<p>A pack written for a different version still loads. Logic Bricks warns in the Output panel and in <strong>Options › Installed Packs</strong>.</p>
+</section>
+
+<section>
+<h2 id="brick-base">Brick base class</h2>
+<p>Every brick extends <code>res://addons/logic_bricks/core/logic_brick.gd</code>.</p>
+<h3 id="variables">Variables</h3>
+<table class="reference-table api-table">
+<thead><tr><th>Variable</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td><code>brick_type</code></td><td><code>BrickType.SENSOR</code> or <code>BrickType.ACTUATOR</code>. Set in <code>_init()</code>.</td></tr>
+<tr><td><code>brick_name</code></td><td>The title shown on the brick. Set in <code>_init()</code>.</td></tr>
+<tr><td><code>properties</code></td><td>The brick's settings, <code>{name: value}</code>. Set defaults in <code>_initialize_properties()</code>; read them with <code>get_property()</code>.</td></tr>
+<tr><td><code>instance_name</code></td><td>The name the student typed on the brick (can be empty).</td></tr>
+</tbody>
+</table>
+
+<h3 id="overridable">Methods a brick overrides</h3>
+<table class="reference-table api-table">
+<thead><tr><th>Method</th><th>What to return or do</th></tr></thead>
+<tbody>
+<tr><td><code>_init()</code></td><td>Call <code>super._init()</code>, then set <code>brick_type</code> and <code>brick_name</code>.</td></tr>
+<tr><td><code>_initialize_properties()</code></td><td>Set <code>properties</code> to the default settings.</td></tr>
+<tr><td><code>get_brick_info() -&gt; Dictionary</code></td><td>Describes the brick. See <a href="#brick-info">brick info keys</a>.</td></tr>
+<tr><td><code>get_property_definitions() -&gt; Array</code></td><td>One dictionary per setting, in display order. See <a href="#property-definitions">property definitions</a>.</td></tr>
+<tr><td><code>get_tooltip_definitions() -&gt; Dictionary</code></td><td><code>{setting_name: tooltip}</code>, plus <code>"_description"</code> for the whole brick. Also used for the brick's generated help page.</td></tr>
+<tr><td><code>generate_code(node, chain_name) -&gt; Dictionary</code></td><td>The GDScript this brick adds. See <a href="#generate-code">generate_code() keys</a>. <code>node</code> is the node the bricks are on and can be null in tests.</td></tr>
+<tr><td><code>get_configuration_warnings(node) -&gt; Array[String]</code></td><td>Problems to show on the brick after Apply Code, such as a missing node name. Call <code>super</code> to keep the checks from <code>required</code> settings.</td></tr>
+<tr><td><code>get_required_project_settings() -&gt; Dictionary</code></td><td><code>{setting_path: value}</code>. Apply Code turns these project settings on. Use this instead of changing engine settings from generated code.</td></tr>
+<tr><td><code>get_field_visibility_rules(node) -&gt; Dictionary</code></td><td><code>{setting_name: visible}</code> for fields that depend on other settings or on the node. Fields not listed stay visible. For simple cases use <code>"visible_if"</code> in the definition instead.</td></tr>
+<tr><td><code>renamed_properties() -&gt; Dictionary</code></td><td><code>{old_name: new_name}</code> when you rename a setting, so saved scenes keep their values.</td></tr>
+<tr><td><code>get_kept_member_vars() -&gt; PackedStringArray</code></td><td>Name patterns (<code>"_my_pool_*"</code>) for member variables that must keep their value when the node changes state. Others are reset on state entry.</td></tr>
+<tr><td><code>get_compatibility_error(node) -&gt; String</code></td><td>Optional. Return a message when the brick can't work on this kind of node (for example a 3D-only brick on a Control); the brick is shown with that problem. Return <code>""</code> when it is fine.</td></tr>
+<tr><td><code>apply_context_defaults(node)</code></td><td>Optional. Called once when the brick is added to a node, to pick defaults that suit that node.</td></tr>
+</tbody>
+</table>
+
+<h3 id="helpers">Helpers a brick can call</h3>
+<table class="reference-table api-table">
+<thead><tr><th>Helper</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td><code>get_property(name, default = null)</code>, <code>set_property(name, value)</code></td><td>Read and write a setting.</td></tr>
+<tr><td><code>_gd_string(value) -&gt; String</code></td><td>Escapes text for use inside a <code>"..."</code> literal in generated code. Does not add the quotes.</td></tr>
+<tr><td><code>_num(key, fallback = 0.0, decimals = 3) -&gt; String</code></td><td>The setting <code>key</code> as GDScript: a number literal, or the variable or expression the student typed (such as <code>speed * 2</code>).</td></tr>
+<tr><td><code>_int_num(key, fallback = 0) -&gt; String</code></td><td>Same as <code>_num()</code>, for whole numbers.</td></tr>
+<tr><td><code>_expr(value, fallback = "0.0") -&gt; String</code></td><td>A value (not a setting name) as GDScript, using the fallback when it is empty.</td></tr>
+<tr><td><code>_numeric_expr(value, fallback = "0.0", decimals = 3) -&gt; String</code></td><td>Like <code>_expr()</code>, formatting plain numbers with the given decimals.</td></tr>
+<tr><td><code>_sanitize_identifier(text) -&gt; String</code></td><td>Turns a name into a safe GDScript identifier ("" if nothing is left).</td></tr>
+<tr><td><code>_unique_label(chain_name) -&gt; String</code></td><td>A readable name for this brick's variables in this chain, built from the chain and the brick's instance name.</td></tr>
+<tr><td><code>_runtime_unique_label(chain_name) -&gt; String</code></td><td>A name that is unique even when the same brick is used twice in a chain. Use it for member variables.</td></tr>
+<tr><td><code>_append_target_finder(member_vars)</code></td><td>Adds <code>_lb_find_target(target, type_name = "")</code> to the script: the one node lookup every brick uses (Self, a path, or a name searched in the node's own children first, then its scene, then the level).</td></tr>
+<tr><td><code>_append_target_lookup(code_lines, label, target_name, var_name)</code></td><td>Adds <code>var_name = _lb_find_target("target_name")</code>. Call <code>_append_target_finder()</code> too.</td></tr>
+<tr><td><code>_append_pack_runtime(member_vars, path, alias) -&gt; String</code></td><td>Makes a pack runtime script available to generated code without <code>preload()</code>, and returns the variable that holds it. Check it before use: <code>if var: var.do_thing()</code>. When the file is missing, the variable is null and one error is printed.</td></tr>
+</tbody>
+</table>
+</section>
+
+<section>
+<h2 id="brick-info">Brick info keys</h2>
+<p>Returned by <code>get_brick_info()</code>.</p>
+<table class="reference-table api-table">
+<thead><tr><th>Key</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td><code>class</code></td><td>The brick's class name, without the pack prefix (<code>"GrabActuator"</code>). Saved as <code>&lt;pack id&gt;:&lt;class&gt;</code>. Never change it after release; use <code>aliases</code> to rename.</td></tr>
+<tr><td><code>name</code></td><td>Title in the menus.</td></tr>
+<tr><td><code>type</code></td><td><code>"sensor"</code> or <code>"actuator"</code>. Required for pack bricks.</td></tr>
+<tr><td><code>domain</code></td><td><code>"common"</code>, <code>"3d"</code>, <code>"2d"</code> or <code>"ui"</code>: which graphs offer the brick. Required for pack bricks.</td></tr>
+<tr><td><code>category</code></td><td>Add-menu submenu. Existing or new.</td></tr>
+<tr><td><code>description</code></td><td>One or two sentences. Shown in search and on the generated help page.</td></tr>
+<tr><td><code>menu_order</code></td><td>Position inside the submenu (lower first; default 9999, then by name).</td></tr>
+<tr><td><code>aliases</code></td><td>Old class names of this brick, so scenes saved with them still load. Prefixed with the pack id like <code>class</code>.</td></tr>
+<tr><td><code>hidden_menu</code></td><td><code>true</code> keeps the brick out of the menus (still loads in saved scenes).</td></tr>
+<tr><td><code>ui_allowed</code></td><td><code>true</code> lets an Action appear in UI graphs.</td></tr>
+</tbody>
+</table>
+</section>
+
+<section>
+<h2 id="generate-code">generate_code() keys</h2>
+<p>Return a dictionary with any of these. Lists are <code>Array[String]</code>, one line per item.</p>
+<table class="reference-table api-table">
+<thead><tr><th>Key</th><th>What it is</th></tr></thead>
+<tbody>
+<tr><td><code>sensor_code</code></td><td>Triggers only. Code that declares <code>var sensor_active</code> and sets it to <code>true</code> when the trigger fires.</td></tr>
+<tr><td><code>actuator_code</code></td><td>Actions only. Code that runs while the chain is active.</td></tr>
+<tr><td><code>inactive_code</code></td><td>Actions only. Code that runs while the chain is not active (for values that must be driven every frame).</td></tr>
+<tr><td><code>member_vars</code></td><td>Lines at script level: variables, constants and helper functions. Identical lines from several bricks are written once; helper functions are matched by name. Variables reset to their first value when the node enters the chain's state, unless listed in <code>get_kept_member_vars()</code>.</td></tr>
+<tr><td><code>ready_code</code></td><td>Lines for <code>_ready()</code>.</td></tr>
+<tr><td><code>pre_process_code</code>, <code>post_process_code</code></td><td>Lines that run every frame before and after all chains.</td></tr>
+<tr><td><code>methods</code></td><td>Whole extra functions. An item starting with <code>"input_handler::"</code> is instead a body for the shared <code>_input(event)</code>.</td></tr>
+<tr><td><code>message_handler_calls</code></td><td>Lines for the shared <code>_on_message_received(signal_name, body, sender)</code>.</td></tr>
+</tbody>
+</table>
+</section>
+
+<section>
+<h2 id="property-definitions">Property definition keys</h2>
+<p>Returned by <code>get_property_definitions()</code>, one dictionary per setting.</p>
+<table class="reference-table api-table">
+<thead><tr><th>Key</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td><code>name</code>, <code>type</code>, <code>default</code></td><td>Setting name, Godot type and default value. Fields exist for <code>TYPE_STRING</code>, <code>TYPE_FLOAT</code>, <code>TYPE_INT</code> (both also accept a variable name or math), <code>TYPE_BOOL</code> and <code>TYPE_COLOR</code>. For anything else, use a <a href="#widgets">widget</a>.</td></tr>
+<tr><td><code>hint</code>, <code>hint_string</code></td><td><code>PROPERTY_HINT_ENUM</code> with <code>"Walk,Run,Fly"</code> makes a dropdown (saved lower case, spaces as <code>_</code>). A group heading is <code>{"name": "advanced", "type": TYPE_NIL, "hint": 999, "hint_string": "Advanced", "collapsed": true}</code>.</td></tr>
+<tr><td><code>placeholder</code></td><td>Grey hint text in an empty group picker field.</td></tr>
+<tr><td><code>required</code>, <code>required_if</code>, <code>required_unless</code>, <code>required_label</code></td><td>Warn on the brick when the setting is empty (always, or only when other settings match <code>{setting: value}</code>).</td></tr>
+<tr><td><code>visible_if</code></td><td><code>{setting: value}</code> (or a list of values): show the field only then.</td></tr>
+<tr><td><code>node_reference</code>, <code>accepted_node_types</code></td><td><code>true</code> makes a text field name a node, with drag-and-drop, a picker, and renames kept in sync. Settings whose name ends in <code>_node_name</code> are node fields automatically. <code>accepted_node_types</code> limits the picker, such as <code>["Camera3D"]</code>.</td></tr>
+<tr><td><code>variable_picker</code>, <code>variable_types</code></td><td><code>true</code>: a field that picks one of the node's variables. <code>variable_types</code> (such as <code>["int", "float"]</code>) limits which.</td></tr>
+<tr><td><code>group_picker</code></td><td><code>true</code>: a field that picks a node group.</td></tr>
+<tr><td><code>input_action_picker</code></td><td><code>true</code>: a field that picks an Input Map action.</td></tr>
+<tr><td><code>widget</code></td><td>Path of a <a href="#widgets">custom widget</a> script to use instead of the normal field.</td></tr>
+</tbody>
+</table>
+</section>
+
+<section>
+<h2 id="widgets">Widgets</h2>
+<p>A widget extends <code>res://addons/logic_bricks/core/brick_widget.gd</code> (an <code>HBoxContainer</code>).</p>
+<table class="reference-table api-table">
+<thead><tr><th>Member</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td><code>setup(brick, property_name, definition, node)</code></td><td>Called once before <code>set_value()</code>. Override to build children; call <code>super.setup(...)</code> first. Afterwards <code>brick</code>, <code>property_name</code>, <code>definition</code> and <code>context_node</code> are set.</td></tr>
+<tr><td><code>set_value(value)</code></td><td>Override: show this value.</td></tr>
+<tr><td><code>get_value()</code></td><td>Override: return the value to save.</td></tr>
+<tr><td><code>emit_value(value)</code></td><td>Call when the user changes the value; Logic Bricks stores and saves it.</td></tr>
+<tr><td><code>value_changed(value)</code></td><td>The signal <code>emit_value()</code> sends.</td></tr>
+</tbody>
+</table>
+</section>
+
+<section>
+<h2 id="runtime-api">Runtime</h2>
+<p><code>res://addons/logic_bricks/runtime/packs.gd</code> is always present. <code>runtime(path, pack_name) -&gt; Script</code> returns the script at <code>path</code>, or null with one error when it is missing. <code>_append_pack_runtime()</code> writes the calls for you.</p>
+</section>
+
+<section>
+<h2 id="not-in-api">Not in the API</h2>
+<ul>
+<li>Gates (controllers) from packs.</li>
+<li>Adding options or modes to built-in bricks. A pack adds its own bricks only.</li>
+<li>Calling the registry, the panel or the manager directly.</li>
+<li>Any method of the brick base class not listed above.</li>
+</ul>
+</section>
+
+<section class="related-topics">
+<span class="section-kicker">Keep learning</span>
+<h2>Related topics</h2>
+<div class="related-topic-grid">
+<a class="related-topic-card" href="brick-packs.html">
+<strong>Brick Packs</strong>
+<span>Install packs, and write your own from the Hello Pack.</span>
+</a>
+<a class="related-topic-card" href="advanced.html">
+<strong>Advanced</strong>
+<span>Larger projects, Script Gates and automated tests.</span>
+</a>
+</div>
+</section>
+<div class="page-nav">
+<a class="page-nav-card previous" href="brick-packs.html">
+<span class="page-nav-label">← Previous</span>
+<strong>Brick Packs</strong>
+</a>
+<a class="page-nav-card next" href="debugging.html">
+<span class="page-nav-label">Next →</span>
+<strong>Debugging</strong>
+</a>
+</div>
+</main>
+<aside aria-label="On this page" class="page-toc">
+<div class="toc-box">
+<h3>On this page</h3>
+<ul>
+<li><a data-toc-target="version" href="#version">Pack API version</a></li>
+<li><a data-toc-target="brick-base" href="#brick-base">Brick base class</a></li>
+<li><a data-toc-target="brick-info" href="#brick-info">Brick info keys</a></li>
+<li><a data-toc-target="generate-code" href="#generate-code">generate_code() keys</a></li>
+<li><a data-toc-target="property-definitions" href="#property-definitions">Property definitions</a></li>
+<li><a data-toc-target="widgets" href="#widgets">Widgets</a></li>
+<li><a data-toc-target="runtime-api" href="#runtime-api">Runtime</a></li>
+<li><a data-toc-target="not-in-api" href="#not-in-api">Not in the API</a></li>
+</ul>
+</div>
+</aside>
+</div>
+<div data-site-footer="">
+</div>
+<div data-shortcut-dialog="">
+</div>
+<script src="assets/js/site-shell.js">
+</script>
+<script src="assets/js/site.js">
+</script>
+<button aria-label="Back to top" class="back-to-top" title="Back to top" type="button">
+   ↑
+  </button>
+</body>
+</html>

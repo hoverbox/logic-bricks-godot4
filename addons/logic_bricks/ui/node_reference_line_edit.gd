@@ -2,12 +2,18 @@
 extends LineEdit
 
 ## LineEdit that accepts nodes dragged from Godot's Scene dock.
-## Existing bricks continue storing node names, so dropping a node writes node.name.
+## Dropping a node stores its name when the name alone finds it at runtime
+## (LBTargets.reference_for()), otherwise the path to it, so a name shared by
+## several nodes (two copies of an enemy) still points at the one dropped.
+## A typed name that matches several nodes is flagged in orange.
 ## Ctrl/Cmd may cause Godot's Scene dock to include the Logic Bricks owner in the
 ## drag payload as part of a multi-selection. The owner is filtered out so the
 ## node the user is actually dragging is used as the reference.
 
 signal node_reference_dropped(value: String)
+
+const LBTargets = preload("res://addons/logic_bricks/runtime/targets.gd")
+const AMBIGUOUS_COLOR := Color(1.0, 0.72, 0.2)
 
 var editor_interface: EditorInterface = null
 var accepted_node_types: Array = []
@@ -27,6 +33,9 @@ func configure(
 	accepted_node_types = p_accepted_types
 	logic_bricks_owner = p_logic_bricks_owner
 	tooltip_text = _build_tooltip()
+	if not text_changed.is_connected(_on_text_changed_check):
+		text_changed.connect(_on_text_changed_check)
+	refresh_reference_warning.call_deferred()
 
 
 func _can_drop_data(_at_position: Vector2, data: Variant) -> bool:
@@ -44,8 +53,41 @@ func _drop_data(_at_position: Vector2, data: Variant) -> void:
 	# LineEdit has native text-drop behavior that can insert dropped text at the
 	# caret after this callback. Apply our node reference deferred so it always
 	# REPLACES the existing/default value instead of being appended to it.
-	var reference := str(logic_bricks_owner.get_path_to(node)) if store_relative_path and logic_bricks_owner != null else str(node.name)
-	call_deferred("_replace_with_dropped_reference", reference)
+	call_deferred("_replace_with_dropped_reference", reference_for(node))
+
+
+## The value to store for node: see LBTargets.reference_for().
+func reference_for(node: Node) -> String:
+	if store_relative_path and logic_bricks_owner != null:
+		return str(logic_bricks_owner.get_path_to(node))
+	var scene_root: Node = editor_interface.get_edited_scene_root() if editor_interface else null
+	return LBTargets.reference_for(logic_bricks_owner, node, scene_root)
+
+
+func _on_text_changed_check(_new_text: String) -> void:
+	refresh_reference_warning()
+
+
+## Orange text and an explanation when the typed name matches more than one
+## node in the edited scene and none of them is this node's own child, so the
+## student sees which one the game will use.
+func refresh_reference_warning() -> void:
+	remove_theme_color_override("font_color")
+	tooltip_text = _build_tooltip()
+	var typed := text.strip_edges()
+	if editor_interface == null or logic_bricks_owner == null or typed.is_empty() or typed.to_lower() == "self" or "/" in typed or typed.begins_with("%"):
+		return
+	var scene_root: Node = editor_interface.get_edited_scene_root()
+	if scene_root == null or not (scene_root == logic_bricks_owner or scene_root.is_ancestor_of(logic_bricks_owner)):
+		return
+	var count := LBTargets.count_matches(scene_root, typed)
+	if count < 2:
+		return
+	var used := LBTargets.search(logic_bricks_owner, typed, "", scene_root)
+	if used == null or LBTargets.is_own(logic_bricks_owner, used):
+		return  # its own child wins, so every copy uses its own: not ambiguous
+	add_theme_color_override("font_color", AMBIGUOUS_COLOR)
+	tooltip_text = "%d nodes in this scene are named '%s'. This brick will use the nearest one:\n    %s\nDrag the node you mean here (or choose it with ▾) to store an exact path." % [count, typed, str(scene_root.get_path_to(used))] + "\n\n" + _build_tooltip()
 
 
 func _replace_with_dropped_reference(value: String) -> void:
@@ -55,6 +97,7 @@ func _replace_with_dropped_reference(value: String) -> void:
 	text = value
 	caret_column = text.length()
 	set_block_signals(false)
+	refresh_reference_warning()
 	node_reference_dropped.emit(value)
 
 

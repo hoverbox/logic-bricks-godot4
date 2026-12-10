@@ -56,7 +56,7 @@ func get_tooltip_definitions() -> Dictionary:
 		"_description": "Rotates a child Node3D to face the direction of movement. The target is resolved only beneath this Logic Bricks node.",
 		"target_node_name": "The name of a child Node3D to rotate, such as PlayerMesh or CharacterModel. Only children beneath this Logic Bricks node are searched.",
 		"forward_axis": "Which direction the mesh considers 'forward'.\n-Z is Godot's default forward direction.",
-		"smoothing": "How smoothly to rotate.\n0 = instant, higher = smoother.",
+		"smoothing": "How quickly to turn each frame (0 to 1, measured at 60 FPS so it feels the same at any frame rate).\n0 = instant, small values (0.1) = slow smooth turn, larger values = faster turn.",
 		"ignore_platform_motion": "When enabled, moving-platform carry and inherited platform velocity are removed before choosing the look direction. This keeps the character facing the player's input movement instead of the platform's movement.",
 	}
 
@@ -79,16 +79,19 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 
 	# Y rotation offset to correct for mesh forward direction
 	# look_at() makes -Z point at the target, so we offset based on where the mesh's front actually is
+	# Yaw that turns the mesh's forward axis toward a flat direction d.
+	# A Y rotation of a turns -Z into (-sin a, 0, -cos a), so -Z faces d at
+	# atan2(-d.x, -d.z); the other axes are fixed offsets from that.
 	var y_offset = "0.0"
 	match forward_axis:
 		"-z", "-z_(godot_default)":
-			y_offset = "0.0"          # No correction needed
+			y_offset = "0.0"
 		"+z":
-			y_offset = "PI"           # 180 degrees
+			y_offset = "PI"
 		"+x":
-			y_offset = "-PI / 2.0"   # -90 degrees
+			y_offset = "PI / 2.0"
 		"-x":
-			y_offset = "PI / 2.0"    # 90 degrees
+			y_offset = "-PI / 2.0"
 
 	var label = _unique_label(chain_name)
 	var target_var = "_%s_target_node" % label
@@ -110,12 +113,9 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 	code_lines.append("if _target_name_%s.is_empty():" % label)
 	code_lines.append("\tpush_warning(\"Look At Movement: No target node name set\")")
 	code_lines.append("\t%s = null" % target_var)
-	code_lines.append("elif %s == null or %s.name != _target_name_%s:" % [target_var, target_var, label])
-	code_lines.append("\tvar _found_target_%s = find_child(_target_name_%s, true, false)" % [label, label])
-	code_lines.append("\tif _found_target_%s == null and get_tree().current_scene:" % label)
-	code_lines.append("\t\t_found_target_%s = get_tree().current_scene.find_child(_target_name_%s, true, false)" % [label, label])
-	code_lines.append("\tif _found_target_%s == null:" % label)
-	code_lines.append("\t\t_found_target_%s = get_tree().root.find_child(_target_name_%s, true, false)" % [label, label])
+	code_lines.append("else:")
+	code_lines.append("\t%s = null  # cleared first so a failed lookup never keeps a stale target" % target_var)
+	code_lines.append("\tvar _found_target_%s = _lb_find_target(_target_name_%s)" % [label, label])
 	code_lines.append("\tif _found_target_%s is Node3D:" % label)
 	code_lines.append("\t\t%s = _found_target_%s" % [target_var, label])
 	code_lines.append("\telif _found_target_%s:" % label)
@@ -130,6 +130,11 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 	code_lines.append("\tvar _movement_dir: Vector3")
 	code_lines.append("\tif self is CharacterBody3D:")
 	code_lines.append("\t\t_movement_dir = (self as CharacterBody3D).velocity")
+	if ignore_platform_motion:
+		# Velocity also carries jump momentum inherited from a moving platform
+		# (added by Character Physics); leave it out of the facing direction.
+		code_lines.append("\t\tif \"_inherited_platform_velocity_applied\" in self:")
+		code_lines.append("\t\t\t_movement_dir -= get(\"_inherited_platform_velocity_applied\")")
 	code_lines.append("\telse:")
 	code_lines.append("\t\tif %s == Vector3.INF:" % last_pos_var)
 	code_lines.append("\t\t\t%s = global_position" % last_pos_var)
@@ -153,18 +158,18 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 		# Smoothing is a variable/math: choose smooth or instant rotation at runtime
 		code_lines.append("\t\tvar _look_smoothing = %s" % smoothing_code)
 		code_lines.append("\t\tif _look_smoothing > 0.001:")
-		code_lines.append("\t\t\tvar _target_angle = atan2(_movement_dir.x, _movement_dir.z) + %s" % y_offset)
-		code_lines.append("\t\t\t%s.global_rotation.y = lerp_angle(%s.global_rotation.y, _target_angle, _look_smoothing)" % [target_var, target_var])
+		code_lines.append("\t\t\tvar _target_angle = atan2(-_movement_dir.x, -_movement_dir.z) + %s" % y_offset)
+		code_lines.append("\t\t\t%s.global_rotation.y = lerp_angle(%s.global_rotation.y, _target_angle, 1.0 - pow(1.0 - clampf(_look_smoothing, 0.0, 1.0), _delta * 60.0))" % [target_var, target_var])
 		code_lines.append("\t\telse:")
-		code_lines.append("\t\t\t%s.global_rotation.y = atan2(_movement_dir.x, _movement_dir.z) + %s" % [target_var, y_offset])
+		code_lines.append("\t\t\t%s.global_rotation.y = atan2(-_movement_dir.x, -_movement_dir.z) + %s" % [target_var, y_offset])
 	elif smoothing > 0.001:
 		code_lines.append("\t\t# Smooth Y-axis rotation only")
-		code_lines.append("\t\tvar _target_angle = atan2(_movement_dir.x, _movement_dir.z) + %s" % y_offset)
+		code_lines.append("\t\tvar _target_angle = atan2(-_movement_dir.x, -_movement_dir.z) + %s" % y_offset)
 		code_lines.append("\t\tvar _current_y = %s.global_rotation.y" % target_var)
-		code_lines.append("\t\t%s.global_rotation.y = lerp_angle(_current_y, _target_angle, %s)" % [target_var, smoothing_code])
+		code_lines.append("\t\t%s.global_rotation.y = lerp_angle(_current_y, _target_angle, 1.0 - pow(1.0 - clampf(%s, 0.0, 1.0), _delta * 60.0))" % [target_var, smoothing_code])
 	else:
 		code_lines.append("\t\t# Instant Y-axis rotation")
-		code_lines.append("\t\t%s.global_rotation.y = atan2(_movement_dir.x, _movement_dir.z) + %s" % [target_var, y_offset])
+		code_lines.append("\t\t%s.global_rotation.y = atan2(-_movement_dir.x, -_movement_dir.z) + %s" % [target_var, y_offset])
 
 	return {
 		"actuator_code": "\n".join(code_lines),

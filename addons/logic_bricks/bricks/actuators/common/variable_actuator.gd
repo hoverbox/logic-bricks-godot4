@@ -185,15 +185,22 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 				var sanitized_source = _sanitize_name(source_var)
 				# Resolve source variable too
 				code_lines.append("\t# Resolve source variable")
+				# A found flag (not "!= null") so a source that really is null is copied too.
+				# Arrays and Dictionaries are both deep-copied, never shared.
 				code_lines.append("\tvar _src_val = null")
+				code_lines.append("\tvar _src_found := false")
 				code_lines.append("\tif \"%s\" in self:" % _gd_string(str(sanitized_source)))
 				code_lines.append("\t\t_src_val = self.get(\"%s\")" % _gd_string(str(sanitized_source)))
+				code_lines.append("\t\t_src_found = true")
 				code_lines.append("\telse:")
 				code_lines.append("\t\tvar _gv_src = get_node_or_null(\"/root/GlobalVars\")")
 				code_lines.append("\t\tif _gv_src and \"%s\" in _gv_src:" % _gd_string(str(sanitized_source)))
 				code_lines.append("\t\t\t_src_val = _gv_src.get(\"%s\")" % _gd_string(str(sanitized_source)))
-				code_lines.append("\tif _src_val != null:")
-				code_lines.append("\t\t_target.set(\"%s\", _src_val.duplicate(true) if _src_val is Array else _src_val)" % _gd_string(str(sanitized_name)))
+				code_lines.append("\t\t\t_src_found = true")
+				code_lines.append("\tif _src_found:")
+				code_lines.append("\t\t_target.set(\"%s\", _src_val.duplicate(true) if (_src_val is Array or _src_val is Dictionary) else _src_val)" % _gd_string(str(sanitized_name)))
+				code_lines.append("\telse:")
+				code_lines.append("\t\tpush_warning(\"Modify Variable: copy source '%s' was not found\")" % _gd_string(str(sanitized_source)))
 
 		"add_item", "remove_item":
 			if value.is_empty():
@@ -249,7 +256,7 @@ func _quote_string(value_str: String) -> String:
 	var text := value_str.strip_edges()
 	if text.length() >= 2 and text.begins_with("\"") and text.ends_with("\""):
 		text = text.substr(1, text.length() - 2)
-	return "\"%s\"" % text.replace("\\", "\\\\").replace("\"", "\\\"")
+	return "\"%s\"" % _gd_string(text)  # also escapes newlines/tabs
 
 
 func _parse_value(value_str: String) -> String:
@@ -305,10 +312,31 @@ func _is_math_expression(value_str: String) -> bool:
 
 
 func _parse_typed_value(value_str: String, type_name: String) -> String:
+	# Literal values are written as literals; anything else (a variable name or
+	# math such as "score * 2") is used as code, like every other number field.
 	var text := value_str.strip_edges()
+	var lower := text.to_lower()
 	match type_name:
-		"bool": return "true" if text.to_lower() in ["true", "1", "yes", "on"] else "false"
-		"int": return str(text.to_int()) if text.is_valid_int() else "0"
-		"float": return text if text.is_valid_float() else "0.0"
-		"Vector2", "Vector3": return text if text.begins_with(type_name + "(") else type_name + ".ZERO"
+		"bool":
+			if lower in ["true", "1", "yes", "on"]: return "true"
+			if lower in ["false", "0", "no", "off", ""]: return "false"
+			return "bool(%s)" % text
+		"int":
+			if text.is_empty(): return "0"
+			if text.is_valid_int(): return str(text.to_int())
+			if text.is_valid_float(): return str(int(text.to_float()))
+			return "int(%s)" % text
+		"float":
+			if text.is_empty(): return "0.0"
+			if text.is_valid_float(): return text
+			return "float(%s)" % text
+		"Vector2", "Vector3":
+			if text.is_empty(): return type_name + ".ZERO"
+			if text.begins_with(type_name + "("): return text
+			# "1, 2, 3" -> Vector3(1, 2, 3)
+			var parts := text.trim_prefix("(").trim_suffix(")").split(",")
+			var want := 2 if type_name == "Vector2" else 3
+			if parts.size() == want and Array(parts).all(func(p): return str(p).strip_edges().is_valid_float()):
+				return "%s(%s)" % [type_name, ", ".join(PackedStringArray(Array(parts).map(func(p): return str(p).strip_edges())))]
+			return text
 		_: return '"%s"' % _gd_string(text)

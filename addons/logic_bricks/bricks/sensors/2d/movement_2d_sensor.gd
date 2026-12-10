@@ -114,9 +114,10 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 	code_lines.append("\tif not %s:" % prev_ready_var)
 	code_lines.append("\t\t%s = _ms_pos" % prev_pos_var)
 	code_lines.append("\t\t%s = true" % prev_ready_var)
-	code_lines.append("\tvar _ms_dt = get_physics_process_delta_time() if is_inside_tree() else 0.016")
+	# _delta is the time since this chain last ran (render frame or physics
+	# tick), which is the real interval between the two position samples.
 	code_lines.append("\tvar _ms_motion_delta = _ms_pos - %s" % prev_pos_var)
-	code_lines.append("\t_ms_vel = _ms_motion_delta / _ms_dt if _ms_dt > 0.0 else Vector2.ZERO")
+	code_lines.append("\t_ms_vel = _ms_motion_delta / _delta if _delta > 0.0 else Vector2.ZERO")
 	code_lines.append("\t%s = _ms_pos" % prev_pos_var)
 
 	if use_local:

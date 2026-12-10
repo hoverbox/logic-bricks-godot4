@@ -43,7 +43,7 @@ func get_tooltip_definitions() -> Dictionary:
 func generate_code(node: Node, chain_name: String) -> Dictionary:
 	# instance_name IS the variable name — falls back to "set_camera" when unnamed.
 	var camera_node_name = str(properties.get("camera_node_name", "Camera3D")).strip_edges()
-	var camera_var = instance_name.to_lower().replace(" ", "_") if not instance_name.is_empty() else "set_camera"
+	var camera_var = _action_member_base("set_camera", chain_name)
 	var member_vars: Array[String] = []
 	var code_lines: Array[String] = []
 
@@ -55,8 +55,9 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 	code_lines.append("if _node_name_%s.is_empty():" % chain_name)
 	code_lines.append("\tpush_warning(\"Set Camera Actuator: No node name set\")")
 	code_lines.append("\t" + camera_var + " = null")
-	code_lines.append("elif " + camera_var + " == null or " + camera_var + ".name != _node_name_%s:" % chain_name)
-	code_lines.append("\tvar _found_node_%s = _lb_find_node_in_current_scene(_node_name_%s)" % [chain_name, chain_name])
+	code_lines.append("elif not is_instance_valid(" + camera_var + ") or " + camera_var + ".name != _node_name_%s:" % chain_name)
+	code_lines.append("\t" + camera_var + " = null  # cleared first so a failed lookup never keeps a stale target")
+	code_lines.append("\tvar _found_node_%s = _lb_find_target(_node_name_%s)" % [chain_name, chain_name])
 	code_lines.append("\tif _found_node_%s is Camera3D:" % chain_name)
 	code_lines.append("\t\t" + camera_var + " = _found_node_%s" % chain_name)
 	code_lines.append("\telif _found_node_%s:" % chain_name)

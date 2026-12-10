@@ -12,6 +12,36 @@ extends "res://addons/logic_bricks/core/logic_brick.gd"
 ## sudden resource load would cause a visible stutter.
 
 
+const SIGNALS_CONST := "const LBSignals = preload(\"res://addons/logic_bricks/runtime/signals.gd\")"
+
+## Polls background loads every frame, moves finished resources into the node's
+## cache (so they stay resident), and optionally messages a group when the
+## whole set is done. Identical text in every brick, so it is written once.
+const PRELOAD_MONITOR_METHOD := """func _lb_preload_monitor(paths: Array[String], group_name: String, message: String) -> void:
+	var remaining: Array[String] = paths.duplicate()
+	while not remaining.is_empty():
+		await get_tree().process_frame
+		if not is_inside_tree():
+			return
+		var cache: Dictionary = get_meta("_preload_cache", {})
+		var in_flight: Dictionary = get_meta("_preload_in_flight", {})
+		for path in remaining.duplicate():
+			var status := ResourceLoader.load_threaded_get_status(path)
+			if status == ResourceLoader.THREAD_LOAD_LOADED:
+				cache[path] = ResourceLoader.load_threaded_get(path)
+			elif status == ResourceLoader.THREAD_LOAD_FAILED or status == ResourceLoader.THREAD_LOAD_INVALID_RESOURCE:
+				push_warning("Preload Actuator: failed to load '" + path + "'")
+			else:
+				continue
+			in_flight.erase(path)
+			remaining.erase(path)
+		set_meta("_preload_cache", cache)
+	if not group_name.is_empty():
+		LBSignals.send_to_group(self, message, "", group_name)
+	else:
+		LBSignals.broadcast(self, message, "")"""
+
+
 func _init() -> void:
 	super._init()
 	brick_type = BrickType.ACTUATOR
@@ -80,9 +110,9 @@ func get_tooltip_definitions() -> Dictionary:
 		"load_mode": "Background: loads on a thread without blocking gameplay (recommended). Immediate: blocks the main thread until done — use only on loading screens.",
 		"resource_type": "Filter hint for the file picker. Choose 'Any' to mix resource types freely.",
 		"resources": "List of resource paths to preload. Add as many as needed.",
-		"on_complete_signal": "When all resources finish loading, send a message to a group. Useful to hide loading screens or trigger the next event.",
-		"signal_group": "The node group that will receive the completion message.",
-		"signal_message": "The message string sent to the group when loading is complete.",
+		"on_complete_signal": "When all resources finish loading, send a signal (received by Signal Receive triggers) to a group. Useful to hide loading screens or trigger the next event. Resources are cached either way.",
+		"signal_group": "The node group that will receive the completion message. Leave blank to send it to every Signal Receive trigger.",
+		"signal_message": "The signal name sent to the group when loading is complete (match it in a Signal Receive trigger).",
 	}
 
 
@@ -120,39 +150,37 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 	lines.append("var _preload_cache: Dictionary = get_meta(\"_preload_cache\")")
 	lines.append("")
 
+	# Blank group = send to every Signal Receive trigger (like Signal Send: Everyone).
+	var notify: bool = on_complete
+	var group_code := "\"%s\"" % _gd_string(str(signal_group).strip_edges())
+	var message_code := "\"%s\"" % _gd_string(str(signal_message))
+	var methods: Array[String] = []
+	var member_vars: Array[String] = []
+
 	if load_mode == "background":
-		# Build the pending list
+		# Build the pending list. Paths already loading (started by an earlier
+		# trigger) are skipped, so a held trigger starts one monitor, not one per frame.
+		lines.append("if not has_meta(\"_preload_in_flight\"):")
+		lines.append("\tset_meta(\"_preload_in_flight\", {})")
+		lines.append("var _preload_in_flight: Dictionary = get_meta(\"_preload_in_flight\")")
 		lines.append("var _to_load: Array[String] = []")
 		for path in valid_resources:
-			lines.append("if not _preload_cache.has(\"%s\"):" % _gd_string(str(path)))
+			lines.append("if not _preload_cache.has(\"%s\") and not _preload_in_flight.has(\"%s\"):" % [_gd_string(str(path)), _gd_string(str(path))])
 			lines.append("\t_to_load.append(\"%s\")" % _gd_string(str(path)))
 		lines.append("")
 		lines.append("if not _to_load.is_empty():")
 		lines.append("\tfor _path in _to_load:")
+		lines.append("\t\t_preload_in_flight[_path] = true")
 		lines.append("\t\tif ResourceLoader.load_threaded_get_status(_path) == ResourceLoader.THREAD_LOAD_INVALID_RESOURCE:")
 		lines.append("\t\t\tResourceLoader.load_threaded_request(_path)")
-
-		if on_complete and not signal_group.is_empty():
-			# Inline polling loop via a Callable variable — GDScript requires lambdas
-			# to be assigned before calling; standalone lambdas are a parse error.
-			var suffix = _safe_var(signal_group + "_" + signal_message)
-			lines.append("\tvar _monitor_%s: Callable = func():" % suffix)
-			lines.append("\t\tvar _rem = _to_load.duplicate()")
-			lines.append("\t\twhile not _rem.is_empty():")
-			lines.append("\t\t\tawait get_tree().process_frame")
-			lines.append("\t\t\tvar _done: Array = []")
-			lines.append("\t\t\tfor _p in _rem:")
-			lines.append("\t\t\t\tvar _st = ResourceLoader.load_threaded_get_status(_p)")
-			lines.append("\t\t\t\tif _st == ResourceLoader.THREAD_LOAD_LOADED:")
-			lines.append("\t\t\t\t\t_preload_cache[_p] = ResourceLoader.load_threaded_get(_p)")
-			lines.append("\t\t\t\t\t_done.append(_p)")
-			lines.append("\t\t\t\telif _st == ResourceLoader.THREAD_LOAD_FAILED:")
-			lines.append("\t\t\t\t\tpush_warning(\"Preload Actuator: failed to load '\" + _p + \"'\")")
-			lines.append("\t\t\t\t\t_done.append(_p)")
-			lines.append("\t\t\tfor _d in _done:")
-			lines.append("\t\t\t\t_rem.erase(_d)")
-			lines.append("\t\tget_tree().call_group(\"%s\", \"receive_message\", \"%s\")" % [_gd_string(str(signal_group)), _gd_string(str(signal_message))])
-			lines.append("\t_monitor_%s.call()" % suffix)
+		# Completed loads are always collected into the cache; the completion
+		# message is optional.
+		if notify:
+			lines.append("\t_lb_preload_monitor(_to_load, %s, %s)" % [group_code, message_code])
+		else:
+			lines.append("\t_lb_preload_monitor(_to_load, \"\", \"\")")
+		methods.append(PRELOAD_MONITOR_METHOD)
+		member_vars.append(SIGNALS_CONST)
 
 	else:
 		# Immediate / blocking load
@@ -165,10 +193,15 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 			lines.append("\t\t_preload_cache[\"%s\"] = _res_%s" % [_gd_string(str(path)), v])
 			lines.append("\telse:")
 			lines.append("\t\tpush_warning(\"Preload Actuator: failed to load '%s'\")" % _gd_string(str(path)))
-		if on_complete and not signal_group.is_empty():
-			lines.append("get_tree().call_group(\"%s\", \"receive_message\", \"%s\")" % [_gd_string(str(signal_group)), _gd_string(str(signal_message))])
+		if notify:
+			# Uses the Signal Send/Receive contract (LBSignals -> _on_message_received)
+			if str(signal_group).strip_edges().is_empty():
+				lines.append("LBSignals.broadcast(self, %s, \"\")" % message_code)
+			else:
+				lines.append("LBSignals.send_to_group(self, %s, \"\", %s)" % [message_code, group_code])
+			member_vars.append(SIGNALS_CONST)
 
-	return {"actuator_code": "\n".join(lines)}
+	return {"actuator_code": "\n".join(lines), "methods": methods, "member_vars": member_vars}
 
 
 ## Convert a resource path into a safe GDScript variable suffix

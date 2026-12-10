@@ -7,6 +7,8 @@ extends RefCounted
 ## Used by panel_property_helper.gd when it builds a brick's fields.
 
 const NodeReferenceLineEdit = preload("res://addons/logic_bricks/ui/node_reference_line_edit.gd")
+const LazyMenuButton = preload("res://addons/logic_bricks/ui/lazy_menu_button.gd")
+const LazyOptionButton = preload("res://addons/logic_bricks/ui/lazy_option_button.gd")
 
 var panel = null
 var properties_ui = null
@@ -114,7 +116,7 @@ func _create_node_reference_picker(graph_node: GraphNode, brick_instance, prop_d
 		line_edit.node_reference_dropped.connect(properties_ui._on_property_changed.bind(graph_node, property_name))
 	hbox.add_child(line_edit)
 
-	var menu_button := MenuButton.new()
+	var menu_button := LazyMenuButton.new()
 	menu_button.text = "▾"
 	menu_button.tooltip_text = "Choose a compatible child node"
 	menu_button.custom_minimum_size = Vector2(28, 0)
@@ -180,7 +182,9 @@ func _create_node_reference_picker(graph_node: GraphNode, brick_instance, prop_d
 		for child in matches:
 			var relative_path := str(picker_root.get_path_to(child))
 			popup.add_item(relative_path, item_id)
-			var stored_value := str(child.name)
+			# The name, unless another node of that name is nearer to this one:
+			# then the path, so the brick uses exactly the node chosen here.
+			var stored_value: String = line_edit.reference_for(child)
 			if str(prop_def.get("node_reference_store", "name")) == "path" and panel.current_node != null:
 				stored_value = str(panel.current_node.get_path_to(child))
 			popup.set_item_metadata(popup.get_item_index(item_id), stored_value)
@@ -213,9 +217,11 @@ func _create_node_reference_picker(graph_node: GraphNode, brick_instance, prop_d
 		var value := str(selected)
 		line_edit.text = value
 		line_edit.caret_column = value.length()
+		line_edit.refresh_reference_warning()
 		properties_ui._on_property_changed(value, graph_node, property_name)
 	)
-	rebuild_popup.call()
+	# (The popup is filled by about_to_popup when it is opened; filling it here
+	# for every field made selecting a node slow.)
 	return wrapper
 
 
@@ -265,17 +271,21 @@ func _compatible_child_nodes(root: Node, accepted_types: Array) -> Array[Node]:
 	var result: Array[Node] = []
 	if root == null:
 		return result
-	var stack: Array[Node] = []
+	# Breadth-first by index: pop_front() on a big array copies the whole array
+	# every step, which made large scenes quadratic.
+	var queue: Array[Node] = []
 	for child in root.get_children():
 		if child is Node:
-			stack.append(child)
-	while not stack.is_empty():
-		var node := stack.pop_front()
+			queue.append(child)
+	var head := 0
+	while head < queue.size():
+		var node := queue[head]
+		head += 1
 		if _node_matches_types(node, accepted_types):
 			result.append(node)
 		for child in node.get_children():
 			if child is Node:
-				stack.append(child)
+				queue.append(child)
 	return result
 
 
@@ -352,15 +362,88 @@ func _resolve_property_actuator_target(brick_instance):
 	var target_name = str(brick_instance.get_property("target_node", "self")).strip_edges()
 	if target_name.is_empty() or target_name.to_lower() == "self":
 		return panel.current_node
-	var tree = panel.current_node.get_tree()
-	if tree != null and tree.root != null:
-		var found = tree.root.find_child(target_name, true, false)
-		if found != null:
-			return found
-	return panel.current_node.find_child(target_name, true, false)
+	var owner_node: Node = panel.current_node
+	# Same order the game uses (_lb_find_target): explicit path, own children,
+	# then the edited scene. Never search the whole editor tree - it contains the
+	# editor's own nodes, which can share names with scene nodes.
+	if "/" in target_name or target_name.begins_with("%"):
+		var by_path = owner_node.get_node_or_null(NodePath(target_name))
+		if by_path != null:
+			return by_path
+		target_name = target_name.get_file().trim_prefix("%")
+	if String(owner_node.name) == target_name:
+		return owner_node
+	var found = owner_node.find_child(target_name, true, false)
+	if found != null:
+		return found
+	var scene_root: Node = null
+	if panel.get("editor_interface") != null:
+		scene_root = panel.editor_interface.get_edited_scene_root()
+	if scene_root == null:
+		scene_root = owner_node.owner
+	if scene_root != null:
+		if String(scene_root.name) == target_name:
+			return scene_root
+		return scene_root.find_child(target_name, true, false)
+	return null
 
 
-func _populate_target_node_property_enum(option_button: OptionButton, brick_instance, property_value) -> void:
+## Inspector-visible properties of a Resource held by a node property, as
+## nested set_indexed paths ("environment:fog_density"). Lets the brick reach
+## settings that live inside resources - e.g. a WorldEnvironment's Environment,
+## which holds fog, glow, sky, tonemap, etc. Resource base-class fields
+## (resource_name, resource_path, ...) are skipped.
+func _nested_resource_property_infos(resource: Resource, parent_property: String) -> Array:
+	var result = []
+	var skip_categories = ["Resource", "RefCounted", "Object"]
+	var in_skipped_category = false
+	for info in resource.get_property_list():
+		var usage = int(info.get("usage", 0))
+		var prop_name = str(info.get("name", ""))
+		if (usage & PROPERTY_USAGE_CATEGORY) != 0:
+			in_skipped_category = prop_name in skip_categories
+			continue
+		if in_skipped_category:
+			continue
+		if int(info.get("type", TYPE_NIL)) == TYPE_NIL:
+			continue
+		if prop_name.is_empty() or prop_name == "script" or prop_name.begins_with("resource_"):
+			continue
+		if (usage & PROPERTY_USAGE_EDITOR) == 0:
+			continue
+		var nested = info.duplicate()
+		nested["name"] = "%s:%s" % [parent_property, prop_name]
+		nested["label"] = prop_name.replace("_", " ").capitalize()
+		result.append(nested)
+	return result
+
+
+## One extra dropdown section per non-empty Resource property on the target
+## (Environment, CameraAttributes, Mesh, Material, ...).
+func _resource_property_sections(target: Node) -> Array:
+	var result = []
+	for info in target.get_property_list():
+		if int(info.get("type", TYPE_NIL)) != TYPE_OBJECT:
+			continue
+		if (int(info.get("usage", 0)) & PROPERTY_USAGE_EDITOR) == 0:
+			continue
+		var prop_name = str(info.get("name", ""))
+		if prop_name.is_empty() or prop_name == "script":
+			continue
+		var value = target.get(prop_name)
+		if not (value is Resource) or value is Script:
+			continue
+		var nested = _nested_resource_property_infos(value, prop_name)
+		if nested.is_empty():
+			continue
+		var section_name = prop_name.replace("_", " ").capitalize()
+		if section_name.to_lower() != value.get_class().to_lower():
+			section_name = "%s (%s)" % [section_name, value.get_class()]
+		result.append({"name": section_name, "properties": nested})
+	return result
+
+
+func _populate_target_node_property_enum(option_button, brick_instance, property_value) -> void:
 	var target = _resolve_property_actuator_target(brick_instance)
 	if target == null:
 		option_button.add_item("(Target node not found)")
@@ -426,6 +509,10 @@ func _populate_target_node_property_enum(option_button: OptionButton, brick_inst
 					sections.remove_at(i)
 					break
 
+	# Settings stored inside resources (a WorldEnvironment's Environment, a
+	# mesh, a material...) follow the node's own sections.
+	sections.append_array(_resource_property_sections(target))
+
 	# Script-exported properties that arrive outside a category belong at the
 	# bottom for the same reason.
 	if not orphan_properties.is_empty():
@@ -438,7 +525,7 @@ func _populate_target_node_property_enum(option_button: OptionButton, brick_inst
 		for info in section["properties"]:
 			var prop_name = str(info.get("name", ""))
 			var index = option_button.item_count
-			option_button.add_item(prop_name.replace("_", " ").capitalize())
+			option_button.add_item(str(info.get("label", prop_name.replace("_", " ").capitalize())))
 			option_button.set_item_metadata(index, prop_name)
 			editable_count += 1
 			if prop_name == str(property_value):
@@ -453,7 +540,7 @@ func _populate_target_node_property_enum(option_button: OptionButton, brick_inst
 	option_button.tooltip_text = "Inspector properties for %s (%s)" % [str(target.name), target.get_class()]
 
 
-func _style_target_node_property_sections(option_button: OptionButton) -> void:
+func _style_target_node_property_sections(option_button) -> void:
 	var popup = option_button.get_popup()
 	if popup == null:
 		return
@@ -491,9 +578,9 @@ func _style_target_node_property_sections(option_button: OptionButton) -> void:
 
 func _refresh_target_node_property_dropdown(graph_node: GraphNode, brick_instance) -> void:
 	var control = graph_node.find_child("PropertyControl_property_name", true, false)
-	if control == null or not control is OptionButton:
+	if control == null or not (control is LazyOptionButton or control is OptionButton):
 		return
-	var option_button = control as OptionButton
+	var option_button = control
 	var current_value = brick_instance.get_property("property_name", "")
 	option_button.clear()
 	_populate_target_node_property_enum(option_button, brick_instance, current_value)
@@ -602,7 +689,7 @@ func _create_input_action_picker(graph_node: GraphNode, brick_instance, property
 	line_edit.text_changed.connect(properties_ui._on_property_changed.bind(graph_node, property_name))
 	hbox.add_child(line_edit)
 
-	var menu_button = MenuButton.new()
+	var menu_button = LazyMenuButton.new()
 	menu_button.text = "▾"
 	menu_button.tooltip_text = "Choose a custom action from Project Settings > Input Map"
 	menu_button.custom_minimum_size = Vector2(28, 0)
@@ -640,7 +727,6 @@ func _create_input_action_picker(graph_node: GraphNode, brick_instance, property
 		line_edit.text = selected
 		properties_ui._on_property_changed(selected, graph_node, property_name)
 	)
-	rebuild_popup.call()
 	return hbox
 
 
@@ -659,7 +745,7 @@ func _create_variable_picker(graph_node: GraphNode, brick_instance, property_nam
 	line_edit.text_changed.connect(properties_ui._on_property_changed.bind(graph_node, property_name))
 	hbox.add_child(line_edit)
 
-	var menu_button = MenuButton.new()
+	var menu_button = LazyMenuButton.new()
 	menu_button.text = "▾"
 	menu_button.tooltip_text = "Choose a Logic Bricks variable"
 	menu_button.custom_minimum_size = Vector2(28, 0)
@@ -689,7 +775,52 @@ func _create_variable_picker(graph_node: GraphNode, brick_instance, property_nam
 		line_edit.text = selected
 		properties_ui._on_property_changed(selected, graph_node, property_name)
 	)
-	rebuild_popup.call()
+	return hbox
+
+
+## Inventory item name: free text plus a dropdown of the items in the brick's
+## item list (an LBItemList resource).
+func _create_item_picker(graph_node: GraphNode, brick_instance, prop_def: Dictionary, property_name: String, property_value) -> Control:
+	var hbox = HBoxContainer.new()
+	var label = Label.new()
+	label.text = properties_ui._format_property_name(property_name) + ":"
+	hbox.add_child(label)
+
+	var line_edit = LineEdit.new()
+	properties_ui._select_line_edit_text_on_focus(line_edit)
+	line_edit.name = "PropertyControl_" + property_name
+	line_edit.text = str(property_value)
+	line_edit.placeholder_text = str(prop_def.get("placeholder", "Item name"))
+	line_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	line_edit.text_changed.connect(properties_ui._on_property_changed.bind(graph_node, property_name))
+	hbox.add_child(line_edit)
+
+	var menu_button = LazyMenuButton.new()
+	menu_button.text = "▾"
+	menu_button.tooltip_text = "Choose an item from the item list"
+	menu_button.custom_minimum_size = Vector2(28, 0)
+	hbox.add_child(menu_button)
+
+	var popup := menu_button.get_popup()
+	popup.about_to_popup.connect(func():
+		popup.clear()
+		var list_path := str(brick_instance.get_property("item_list", "res://item_list.tres"))
+		var names: PackedStringArray = properties_ui.typing_assistance.item_names(list_path)
+		for index in names.size():
+			popup.add_item(names[index], index)
+			popup.set_item_metadata(index, names[index])
+		if names.is_empty():
+			popup.add_item("No items yet: make an LBItemList at %s" % list_path)
+			popup.set_item_disabled(0, true)
+	)
+	popup.id_pressed.connect(func(id: int):
+		var index := popup.get_item_index(id)
+		if index < 0 or popup.is_item_disabled(index):
+			return
+		var selected := str(popup.get_item_metadata(index))
+		line_edit.text = selected
+		line_edit.text_changed.emit(selected)  # saves the value and refreshes typing hints
+	)
 	return hbox
 
 
@@ -754,7 +885,7 @@ func _group_picker_condition_matches(brick_instance, condition: Dictionary) -> b
 
 func _update_group_picker_buttons(graph_node: GraphNode, brick_instance) -> void:
 	for property_control in properties_ui._find_prop_nodes(graph_node):
-		var button := property_control.find_child("GroupPickerButton", true, false) as MenuButton
+		var button := property_control.find_child("GroupPickerButton", true, false) as Button
 		if button == null:
 			continue
 		var condition: Dictionary = property_control.get_meta("group_picker_if", {})
@@ -783,7 +914,7 @@ func _create_group_picker(graph_node: GraphNode, brick_instance, prop_def: Dicti
 	line_edit.text_changed.connect(properties_ui._on_property_changed.bind(graph_node, property_name))
 	hbox.add_child(line_edit)
 
-	var menu_button := MenuButton.new()
+	var menu_button := LazyMenuButton.new()
 	menu_button.name = "GroupPickerButton"
 	menu_button.text = "▾"
 	menu_button.tooltip_text = "Choose a group used in this project"
@@ -824,7 +955,6 @@ func _create_group_picker(graph_node: GraphNode, brick_instance, prop_def: Dicti
 		line_edit.text = new_value
 		properties_ui._on_property_changed(new_value, graph_node, property_name)
 	)
-	rebuild_popup.call()
 	return hbox
 
 
@@ -851,10 +981,13 @@ func _on_file_picker_pressed(graph_node: GraphNode, property_name: String, filte
 					var line_edit = child.get_node_or_null("PropertyControl_" + property_name)
 					if line_edit:
 						line_edit.text = path.get_file()
-						line_edit.tooltip_text = path
+						# Full path goes in metadata; the graph sync reads it from there.
+						line_edit.set_meta("file_path", path)
+						line_edit.tooltip_text = path + "\nChoose with ..., or drag a file here from the FileSystem dock."
 					break
 
 			panel._save_graph_to_metadata()
+			properties_ui.refresh_item_list_editor(graph_node, brick_data["brick_instance"])
 		file_dialog.queue_free()
 	)
 

@@ -304,9 +304,7 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 	else:
 		var escaped_target = _gd_string(target_node_name)
 		var target_var = "_light_target_%s" % chain_name
-		code_lines.append("var %s = find_child(\"%s\", true, false)" % [target_var, escaped_target])
-		code_lines.append("if %s == null and get_tree().current_scene:" % target_var)
-		code_lines.append("\t%s = get_tree().current_scene.find_child(\"%s\", true, false)" % [target_var, escaped_target])
+		code_lines.append("var %s = _lb_find_target(\"%s\", \"%s\")" % [target_var, escaped_target, light_class])
 		code_lines.append("var %s = %s as %s" % [light_var, target_var, light_class])
 		code_lines.append("if not %s:" % light_var)
 		code_lines.append("\tpush_warning(\"Light Actuator: Could not find %s named '%s'\")" % [_gd_string(str(light_class)), escaped_target])
@@ -363,7 +361,7 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 
 		"strobe":
 			code_lines.append("\t%s += _delta" % timer_var)
-			code_lines.append("\tvar _strobe_cycle_%s = 1.0 / %s" % [chain_name, strobe_freq])
+			code_lines.append("\tvar _strobe_cycle_%s = 1.0 / maxf(float(%s), 0.001)  # frequency 0 would divide by zero" % [chain_name, strobe_freq])
 			code_lines.append("\tif fmod(%s, _strobe_cycle_%s) < _strobe_cycle_%s * 0.5:" % [timer_var, chain_name, chain_name])
 			code_lines.append("\t\t%s.light_energy = %s" % [light_var, strobe_on])
 			code_lines.append("\telse:")
@@ -375,10 +373,10 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 			code_lines.append("\t%s.light_energy = lerpf(%s, %s, _pulse_t_%s)" % [light_var, pulse_min, pulse_max, chain_name])
 
 		"fade_in":
-			code_lines.append("\t%s.light_energy = lerpf(%s.light_energy, %s, %s * _delta)" % [light_var, light_var, fade_target, fade_speed])
+			code_lines.append("\t%s.light_energy = lerpf(%s.light_energy, %s, clampf(%s * _delta, 0.0, 1.0))" % [light_var, light_var, fade_target, fade_speed])
 
 		"fade_out":
-			code_lines.append("\t%s.light_energy = lerpf(%s.light_energy, %s, %s * _delta)" % [light_var, light_var, fade_target, fade_speed])
+			code_lines.append("\t%s.light_energy = lerpf(%s.light_energy, %s, clampf(%s * _delta, 0.0, 1.0))" % [light_var, light_var, fade_target, fade_speed])
 
 	if code_lines[-1] == "else:":
 		# No Set option ticked and FX is Normal: the brick has nothing to change

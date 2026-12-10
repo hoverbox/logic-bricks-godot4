@@ -32,13 +32,14 @@ func get_property_definitions() -> Array:
 			"name": "target_mode",
 			"type": TYPE_STRING,
 			"hint": PROPERTY_HINT_ENUM,
-			"hint_string": "Node Name,Group",
+			"hint_string": "Node Name,Group,Lock-On Target",
 			"default": "node_name"
 		},
 		{
-			"name": "target_name", "required": true, "required_label": "a target node or group name", "group_picker": true, "group_picker_if": {"target_mode": "group"},
+			"name": "target_name", "required": true, "required_label": "a target node or group name", "required_if": {"target_mode": ["node_name", "group"]}, "group_picker": true, "group_picker_if": {"target_mode": "group"},
 			"type": TYPE_STRING,
-			"default": ""
+			"default": "",
+			"visible_if": {"target_mode": ["node_name", "group"]}
 		},
 		{
 			"name": "axes",
@@ -86,7 +87,7 @@ func get_property_definitions() -> Array:
 func get_tooltip_definitions() -> Dictionary:
 	return {
 		"_description": "Rotates this node to face a target found by name or group.\nUseful for turrets, enemies tracking a player, or any look-at behaviour.",
-		"target_mode": "How to find the target:\n• Node Name: find a node anywhere in the scene tree by name\n• Group: find the nearest node in the specified group",
+		"target_mode": "How to find the target:\n• Node Name: find a node anywhere in the scene tree by name\n• Group: find the nearest node in the specified group\n• Lock-On Target: the target picked by this node's Lock-On action (does nothing while not locked)",
 		"target_name": "The node name or group name to search for.",
 		"axes": "Which axes to rotate on:\n• Y Only: horizontal turning only (typical for turret bases)\n• X Only: vertical pitch only (typical for turret barrels)\n• Both: full 3D look-at rotation",
 		"forward_axis": "Which direction your mesh faces.\n• Positive Z (+Z): mesh faces toward +Z (Godot default for most imported models)\n• Negative Z (-Z): mesh faces toward -Z (cameras, some exporters)",
@@ -133,7 +134,7 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 
 	# Normalize enum values coming from the UI
 	if typeof(target_mode) == TYPE_STRING:
-		target_mode = target_mode.to_lower().replace(" ", "_")
+		target_mode = target_mode.to_lower().replace(" ", "_").replace("-", "_")
 	if typeof(axes) == TYPE_STRING:
 		# Strip parenthetical suffixes added by the display label
 		axes = axes.to_lower().split("(")[0].strip_edges().replace(" ", "_")
@@ -146,7 +147,7 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 
 	var code_lines: Array[String] = []
 
-	if target_name.is_empty():
+	if target_name.is_empty() and target_mode != "lock_on_target":
 		code_lines.append("# Rotate Towards: no target name set")
 		code_lines.append("pass")
 		return {"actuator_code": "\n".join(code_lines)}
@@ -155,7 +156,11 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 
 	# --- Find the target node ---
 	code_lines.append("# Rotate Towards: find target")
-	if target_mode == "group":
+	var member_vars: Array[String] = []
+	if target_mode == "lock_on_target":
+		member_vars.append("const LBLockOn = preload(\"res://addons/logic_bricks/runtime/lock_on.gd\")")
+		code_lines.append("var _rt_target: Node3D = LBLockOn.target(self)  # set by the Lock-On action")
+	elif target_mode == "group":
 		# Find nearest node in the group each frame
 		code_lines.append("var _rt_target: Node3D = null")
 		code_lines.append("var _rt_best_dist: float = INF")
@@ -167,8 +172,8 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 		code_lines.append("\t\t_rt_best_dist = _rt_d")
 		code_lines.append("\t\t_rt_target = _rt_member")
 	else:
-		# Find node by name anywhere in the scene tree
-		code_lines.append("var _rt_target = get_tree().root.find_child(\"%s\", true, false)" % escaped_name)
+		# Find node by name (own children first, then the level; see _lb_find_target)
+		code_lines.append("var _rt_target = _lb_find_target(\"%s\")" % escaped_name)
 
 	code_lines.append("if _rt_target and _rt_target is Node3D:")
 
@@ -181,7 +186,7 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 		_:  # "both" or anything else
 			_append_both(code_lines, speed, speed_code, flip_dir, clamp_x, clamp_x_min, clamp_x_max)
 
-	return {"actuator_code": "\n".join(code_lines)}
+	return {"actuator_code": "\n".join(code_lines), "member_vars": member_vars}
 
 
 ## Adds the "instant" lines when Speed is 0, otherwise the "smooth" lines.
@@ -210,11 +215,7 @@ func _append_y_only(lines: Array[String], speed, speed_code: String, flip_dir: b
 		lines.append("\t_rt_dir = -_rt_dir  # Mesh faces +Z, flip so it faces the target")
 	lines.append("\tif _rt_dir.length_squared() > 0.0001:")
 	var instant: Array[String] = ["\t\tlook_at(global_position + _rt_dir, Vector3.UP)"]
-	var smooth: Array[String] = [
-		"\t\tvar _rt_target_basis = Basis.looking_at(_rt_dir.normalized(), Vector3.UP)",
-		"\t\tvar _rt_weight = clampf(deg_to_rad(%s) * _delta, 0.0, 1.0)" % speed_code,
-		"\t\tbasis = basis.orthonormalized().slerp(_rt_target_basis, _rt_weight)",
-	]
+	var smooth: Array[String] = _smooth_turn_lines("Basis.looking_at(_rt_dir.normalized(), Vector3.UP)", speed_code)
 	_append_speed_branch(lines, speed, speed_code, "\t\t", instant, smooth)
 
 
@@ -242,7 +243,8 @@ func _append_both(lines: Array[String], speed, speed_code: String, flip_dir: boo
 	lines.append("\tvar _rt_dir = (_rt_target.global_position - global_position).normalized()")
 	if flip_dir:
 		lines.append("\t_rt_dir = -_rt_dir  # Mesh faces +Z, flip so it faces the target")
-	lines.append("\tif _rt_dir.length_squared() > 0.0001:")
+	# Straight above/below: looking_at() has no valid result with an UP up-vector.
+	lines.append("\tif _rt_dir.length_squared() > 0.0001 and absf(_rt_dir.dot(Vector3.UP)) < 0.999:")
 	var clamp_line := "\t\trotation.x = clampf(rotation.x, deg_to_rad(%s), deg_to_rad(%s))" % [x_min, x_max]
 	var instant: Array[String] = []
 	if flip_dir:
@@ -251,11 +253,21 @@ func _append_both(lines: Array[String], speed, speed_code: String, flip_dir: boo
 		instant.append("\t\tlook_at(_rt_target.global_position, Vector3.UP)")
 	if clamp_x:
 		instant.append(clamp_line)
-	var smooth: Array[String] = [
-		"\t\tvar _rt_target_basis = Basis.looking_at(_rt_dir, Vector3.UP)",
-		"\t\tvar _rt_weight = clampf(deg_to_rad(%s) * _delta, 0.0, 1.0)" % speed_code,
-		"\t\tbasis = basis.orthonormalized().slerp(_rt_target_basis, _rt_weight)",
-	]
+	var smooth: Array[String] = _smooth_turn_lines("Basis.looking_at(_rt_dir, Vector3.UP)", speed_code)
 	if clamp_x:
 		smooth.append(clamp_line)
 	_append_speed_branch(lines, speed, speed_code, "\t\t", instant, smooth)
+
+
+## Smooth turn toward a world-space basis at Speed degrees per second (the same
+## meaning as X-only). Works on the global basis, so a rotated parent does not
+## turn the result, and keeps the node's scale.
+func _smooth_turn_lines(target_basis_code: String, speed_code: String) -> Array[String]:
+	return [
+		"\t\tvar _rt_scale = global_basis.get_scale()",
+		"\t\tvar _rt_from = global_basis.get_rotation_quaternion()",
+		"\t\tvar _rt_to = Quaternion(%s)" % target_basis_code,
+		"\t\tvar _rt_angle = _rt_from.angle_to(_rt_to)",
+		"\t\tvar _rt_weight = 1.0 if _rt_angle < 0.00001 else clampf(deg_to_rad(%s) * _delta / _rt_angle, 0.0, 1.0)" % speed_code,
+		"\t\tglobal_basis = Basis(_rt_from.slerp(_rt_to, _rt_weight)) * Basis.from_scale(_rt_scale)",
+	]

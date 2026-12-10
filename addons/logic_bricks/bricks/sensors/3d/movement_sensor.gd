@@ -156,6 +156,7 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 	var member_vars: Array[String] = []
 
 	var prev_pos_var = "_prev_pos_%s" % chain_name
+	var prev_ready_var = "_prev_pos_ready_%s" % chain_name
 	member_vars.append("var %s: Vector3 = Vector3.ZERO" % prev_pos_var)
 	if ignore_platform_motion:
 		# Character/Gravity actuators write these so sensors can ignore external carry.
@@ -178,9 +179,16 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 			code_lines.append("var _ms_pos = global_position - _logic_brick_external_motion_total")
 		else:
 			code_lines.append("var _ms_pos = global_position")
-		code_lines.append("var _ms_dt = get_physics_process_delta_time() if is_inside_tree() else 0.016")
+		member_vars.append("var %s: bool = false" % prev_ready_var)
+		# First check: start from the current position so an object spawned away
+		# from the world origin doesn't count as moving.
+		code_lines.append("if not %s:" % prev_ready_var)
+		code_lines.append("\t%s = _ms_pos" % prev_pos_var)
+		code_lines.append("\t%s = true" % prev_ready_var)
+		# _delta is the time since this chain last ran (render frame or physics
+		# tick), which is the real interval between the two position samples.
 		code_lines.append("var _ms_motion_delta = _ms_pos - %s" % prev_pos_var)
-		code_lines.append("var _ms_vel = _ms_motion_delta / _ms_dt if _ms_dt > 0 else Vector3.ZERO")
+		code_lines.append("var _ms_vel = _ms_motion_delta / _delta if _delta > 0.0 else Vector3.ZERO")
 		code_lines.append("%s = _ms_pos" % prev_pos_var)
 
 	if use_local:

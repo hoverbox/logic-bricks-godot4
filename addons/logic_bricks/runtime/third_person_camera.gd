@@ -47,6 +47,8 @@ var collision_margin := 0.2
 var probe_radius := 0.25             # sphere swept toward the camera; 0 = thin ray
 var return_smoothing := 0.3          # seconds to ease back out; 0 = snap
 var narrow_obstacle_width := 1.0     # pillars narrower than this don't pull it in; 0 = off
+var lock_on_framing := false         # swing behind the character to face its Lock-On target
+var lock_on_turn_speed := 6.0
 
 # ── Nodes and state ─────────────────────────────────────────────────────────
 var character: Node3D
@@ -130,6 +132,8 @@ func update(delta: float) -> void:
 		if abs(jy) > joy_deadzone:
 			pitch -= jy * joy_sensitivity * delta * (-1.0 if invert_y else 1.0)
 	pitch = clampf(pitch, pitch_min, pitch_max)
+	if lock_on_framing:
+		_face_lock_on_target(delta)
 
 	# Move and turn the pivot in world space, so the hierarchy doesn't matter.
 	if smooth_physics_motion:
@@ -147,6 +151,19 @@ func update(delta: float) -> void:
 		camera.global_position = pivot.global_position + pivot.global_basis * camera_offset
 	if camera.global_position.distance_squared_to(pivot.global_position) > 0.000001:
 		camera.look_at(pivot.global_position, Vector3.UP)
+
+
+## Turn the yaw so the camera looks past the character at its Lock-On target.
+func _face_lock_on_target(delta: float) -> void:
+	var target = character.get_meta("_lb_lock_target") if character.has_meta("_lb_lock_target") else null
+	if not (is_instance_valid(target) and target is Node3D):
+		return
+	var offset: Vector3 = target.global_position - character.global_position
+	offset.y = 0.0
+	if offset.length() < 0.01:
+		return
+	var wanted := rad_to_deg(atan2(-offset.x, -offset.z))
+	yaw = rad_to_deg(lerp_angle(deg_to_rad(yaw), deg_to_rad(wanted), 1.0 - exp(-lock_on_turn_speed * delta)))
 
 
 # ── Avoid Walls ──────────────────────────────────────────────────────────────

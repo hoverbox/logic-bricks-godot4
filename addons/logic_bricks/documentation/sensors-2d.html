@@ -4,7 +4,7 @@
 <head>
 <meta charset="utf-8"/>
 <meta content="width=device-width,initial-scale=1" name="viewport"/>
-<meta content="12 triggers available for 2D workflows." name="description"/>
+<meta content="14 triggers available for 2D workflows." name="description"/>
 <title>
    2D Triggers | Logic Bricks Documentation
   </title>
@@ -47,7 +47,7 @@
       2D Triggers
      </h1>
 <p class="lead">
-      12 triggers available for 2D workflows.
+      13 triggers available for 2D workflows.
      </p>
 <div aria-label="Page information" class="page-reading-meta">
 <span>
@@ -112,7 +112,7 @@
 <div class="page-tools">
 <input class="search" id="docSearch" placeholder="Filter triggers on this page…" type="search"/>
 </div>
-<section class="brick sensor" data-compatibility="2d" data-search="Collision 2D Detects collisions via an Area2D node. Leave Area Node Name blank when these Logic Bricks are attached directly to the Area2D. Otherwise, enter the node name (not the full path). Triggers" id="collision-2d-2d">
+<section class="brick sensor" data-compatibility="2d" data-search="Collision Detects collisions via an Area2D node.  Leave Area Node Name blank when these Logic Bricks are attached directly to the Area2D. Otherwise, enter the node name (not the full path). Triggers" id="collision-2d-2d">
 <div class="brick-heading">
 <span class="badge">
          trigger • 2d
@@ -127,18 +127,20 @@
 </div>
 </div>
 <p>
-        Detects collisions via an Area2D node.
-       </p>
+ Detects collisions via an Area2D node.  Leave Area Node Name blank when these Logic Bricks are attached directly to the Area2D. Otherwise, enter the node name (not the full path).
+</p>
 <p>
         Leave Area Node Name blank when these Logic Bricks are attached directly to the Area2D. Otherwise, enter the node name (not the full path).
        </p>
+<div class="callout tip" data-version="3.11"><strong>Last Collided Object</strong>
+<p>When this trigger fires, it remembers the object it touched. <a href="actuators-2d.html#signal-2d">Signal Send</a> and <a href="actuators-2d.html#knockback-2d-2d">Knockback 2D</a> can then target exactly that object with <b>Last Collided Object</b>.</p></div>
 <div class="meta-grid">
 <div>
 <strong>
           Menu
          </strong>
 <span>
-          Right-click → Triggers
+          Right-click → Triggers → Detection
          </span>
 </div>
 </div>
@@ -149,153 +151,153 @@
 <thead>
 <tr>
 <th>
-           Property
-          </th>
+ Property
+</th>
 <th>
-           Details
-          </th>
+ Details
+</th>
 </tr>
 </thead>
 <tbody>
 <tr>
 <td>
 <code>
-            area_node_name
-           </code>
+ area_node_name
+</code>
 </td>
 <td>
-           Area Node Name
-           <br/>
-<small>
-            Leave blank to use this node when it is an Area2D. Otherwise, enter the name of the Area2D to use for collision detection (e.g. "HitArea"). Searches the whole scene tree.
-           </small>
-</td>
-</tr>
-<tr>
-<td>
-<code>
-            detection_mode
-           </code>
-</td>
-<td>
-           Detection Mode
-           <br/>
-<small>
-            Choices: Entered, Exited, Overlapping
-           </small>
-           <br/>
-<small>
-            Default:
-            <code>
-             Entered
-            </code>
-           </small>
-           <br/>
-<small>
-            Entered: fires once when something enters.<br/>Exited: fires once when something leaves.<br/>Overlapping: active every frame while overlapping.
-           </small>
+ Area Node Name
+ <br/>
+ <small>
+ Leave blank to use this node when it is an Area2D. Otherwise, enter the name of the Area2D to use for collision detection (e.g. "HitArea"). Searches the whole scene tree.
+</small>
 </td>
 </tr>
 <tr>
 <td>
 <code>
-            detect_bodies
-           </code>
+ detection_mode
+</code>
 </td>
 <td>
-           Detect Bodies
-           <br/>
-<small>
-            Default:
-            <code>
-             true
-            </code>
-           </small>
-           <br/>
-<small>
-            Detect physics bodies (CharacterBody2D, RigidBody2D, etc.).
-           </small>
-</td>
-</tr>
-<tr>
-<td>
-<code>
-            detect_areas
-           </code>
-</td>
-<td>
-           Detect Areas
-           <br/>
-<small>
-            Default:
-            <code>
-             false
-            </code>
-           </small>
-           <br/>
-<small>
-            Detect other Area2D nodes.
-           </small>
+ Detection Mode
+ <br/>
+ <small>
+ Choices: Entered, Exited, Overlapping
+</small>
+ <br/>
+ <small>
+ Default:
+ <code>
+  Entered
+ </code>
+</small>
+ <br/>
+ <small>
+ Entered: fires once when something enters.<br/>Exited: fires once when something leaves.<br/>Overlapping: active every frame while overlapping.
+</small>
 </td>
 </tr>
 <tr>
 <td>
 <code>
-            filter_type
-           </code>
+ detect_bodies
+</code>
 </td>
 <td>
-           Filter Type
-           <br/>
-<small>
-            Choices: Any, Group, Name
-           </small>
-           <br/>
-<small>
-            Default:
-            <code>
-             Any
-            </code>
-           </small>
-           <br/>
-<small>
-            Any: detect everything.<br/>Group: only detect nodes in a specific group.<br/>Name: only detect a node with a specific name.
-           </small>
+ Detect Bodies
+ <br/>
+ <small>
+ Default:
+ <code>
+  true
+ </code>
+</small>
+ <br/>
+ <small>
+ Detect physics bodies (CharacterBody2D, RigidBody2D, etc.).
+</small>
 </td>
 </tr>
 <tr>
 <td>
 <code>
-            filter_value
-           </code>
+ detect_areas
+</code>
 </td>
 <td>
-           Filter Value
-           <br/>
-<small>
-            Group name or node name to filter by.
-           </small>
+ Detect Areas
+ <br/>
+ <small>
+ Default:
+ <code>
+  false
+ </code>
+</small>
+ <br/>
+ <small>
+ Detect other Area2D nodes.
+</small>
 </td>
 </tr>
 <tr>
 <td>
 <code>
-            invert
-           </code>
+ filter_type
+</code>
 </td>
 <td>
-           Invert
-           <br/>
-<small>
-            Default:
-            <code>
-             false
-            </code>
-           </small>
-           <br/>
-<small>
-            Invert the result.
-           </small>
+ Filter Type
+ <br/>
+ <small>
+ Choices: Any, Group, Name
+</small>
+ <br/>
+ <small>
+ Default:
+ <code>
+  Any
+ </code>
+</small>
+ <br/>
+ <small>
+ Any: detect everything.<br/>Group: only detect nodes in a specific group.<br/>Name: only detect a node with a specific name.
+</small>
+</td>
+</tr>
+<tr>
+<td>
+<code>
+ filter_value
+</code>
+</td>
+<td>
+ Filter Value
+ <br/>
+ <small>
+ Group name or node name to filter by.
+</small>
+</td>
+</tr>
+<tr>
+<td>
+<code>
+ invert
+</code>
+</td>
+<td>
+ Invert
+ <br/>
+ <small>
+ Default:
+ <code>
+  false
+ </code>
+</small>
+ <br/>
+ <small>
+ Invert the result.
+</small>
 </td>
 </tr>
 </tbody>
@@ -424,7 +426,7 @@
           Menu
          </strong>
 <span>
-          Right-click → Triggers
+          Right-click → Triggers → Movement
          </span>
 </div>
 </div>
@@ -760,7 +762,7 @@
           Menu
          </strong>
 <span>
-          Right-click → Triggers
+          Right-click → Triggers → Detection
          </span>
 </div>
 </div>
@@ -997,7 +999,7 @@
           Menu
          </strong>
 <span>
-          Right-click → Triggers
+          Right-click → Triggers → Detection
          </span>
 </div>
 </div>
@@ -1320,7 +1322,7 @@
           Menu
          </strong>
 <span>
-          Right-click → Triggers
+          Right-click → Triggers → Detection
          </span>
 </div>
 </div>
@@ -1693,7 +1695,7 @@ When <code>variable_name</code> matches an Array variable, the Evaluation Type m
           Menu
          </strong>
 <span>
-          Right-click → Triggers
+          Right-click → Triggers → Logic
          </span>
 </div>
 </div>
@@ -1814,6 +1816,27 @@ When <code>variable_name</code> matches an Array variable, the Evaluation Type m
            </small>
 </td>
 </tr>
+<tr>
+<td>
+<code>
+ just_became_true
+</code>
+</td>
+<td>
+ Just Became True
+ <br/>
+ <small>
+ Default:
+ <code>
+  off
+ </code>
+</small>
+ <br/>
+ <small>
+ Off: fires every frame while the comparison is true.<br/>On: fires only on the frame it becomes true (health drops to 0, score reaches 100). It can fire again after it was false. Use it for things that should happen once, such as dropping loot or playing a sound.
+</small>
+</td>
+</tr>
 </tbody>
 </table>
 <details class="brick-guidance collapsible-guidance" open="">
@@ -1830,7 +1853,7 @@ When <code>variable_name</code> matches an Array variable, the Evaluation Type m
             Win, lose or game-over checks, such as health ≤ 0 or score ≥ 100.
            </li>
 <li>
-            Inventory checks with Contains or Does Not Contain on an Array variable.
+            Contains or Does Not Contain checks on an Array variable. For an inventory built with the Inventory action, use the <a href="#inventory-common">Inventory trigger</a> instead.
            </li>
 <li>
             React only when a value changes, with the Changed evaluation.
@@ -1928,7 +1951,7 @@ When <code>variable_name</code> matches an Array variable, the Evaluation Type m
           Menu
          </strong>
 <span>
-          Right-click → Triggers
+          Right-click → Triggers → Timing
          </span>
 </div>
 </div>
@@ -2095,6 +2118,246 @@ When <code>variable_name</code> matches an Array variable, the Evaluation Type m
 </figcaption>
 </figure>
 </section>
+<section class="brick sensor" data-compatibility="3d 2d" data-search="Group trigger in group not in group just joined just left count selected RTS Triggers" id="group-common">
+<div class="brick-heading">
+<span class="badge">
+ trigger • common
+</span>
+<h2>
+ Group
+</h2>
+<div class="brick-xp-meta">
+<span class="compatibility-badge compatibility-3d" title="Available for 3D nodes">
+ 3D
+</span>
+<span class="compatibility-badge compatibility-2d" title="Available for 2D nodes">
+ 2D
+</span>
+</div>
+</div>
+<p>
+ Checks group membership: is a node in a group, did it just join or leave, or how many nodes are in a group. The partner of the Group action.
+</p>
+<div class="meta-grid">
+<div>
+<strong>
+ Menu
+</strong>
+<span>
+ Right-click → Triggers → Logic
+</span>
+</div>
+</div>
+<h3>
+ Options
+</h3>
+<table class="option-table">
+<thead>
+<tr>
+<th>
+ Property
+</th>
+<th>
+ Details
+</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>
+<code>
+ check
+</code>
+</td>
+<td>
+ Check
+ <br/>
+ <small>
+ Choices: In Group, Not In Group, Just Joined, Just Left, Count
+</small>
+ <br/>
+ <small>
+ Default:
+ <code>
+  In Group
+ </code>
+</small>
+ <br/>
+ <small>
+ In Group: every frame while the node is in the group.<br/>Not In Group: every frame while it isn't.<br/>Just Joined: once, the frame the node is added to the group.<br/>Just Left: once, the frame it is removed.<br/>Count: compares how many nodes are in the group.
+</small>
+</td>
+</tr>
+<tr>
+<td>
+<code>
+ target_node
+</code>
+</td>
+<td>
+ Target Node
+ <br/>
+ <small>
+ Shown when Check is not Count.
+</small>
+ <br/>
+ <small>
+ The node to check. Blank = this node.
+</small>
+</td>
+</tr>
+<tr>
+<td>
+<code>
+ group_name
+</code>
+</td>
+<td>
+ Group Name
+ <br/>
+ <small>
+ The group to check, e.g. selected, units, enemies.
+</small>
+</td>
+</tr>
+<tr>
+<td>
+<code>
+ evaluation_type
+</code>
+</td>
+<td>
+ Evaluation Type
+ <br/>
+ <small>
+ Choices: Equal, Not Equal, Greater Than, Less Than, Greater or Equal, Less or Equal
+</small>
+ <br/>
+ <small>
+ Shown when Check is Count.
+</small>
+ <br/>
+ <small>
+ Default:
+ <code>
+  Greater Than
+ </code>
+</small>
+ <br/>
+ <small>
+ How to compare the number of nodes in the group with Value.
+</small>
+</td>
+</tr>
+<tr>
+<td>
+<code>
+ value
+</code>
+</td>
+<td>
+ Value
+ <br/>
+ <small>
+ Shown when Check is Count.
+</small>
+ <br/>
+ <small>
+ Default:
+ <code>
+  0
+ </code>
+</small>
+ <br/>
+ <small>
+ The number to compare with. Accepts numbers, variables, or math.
+</small>
+</td>
+</tr>
+<tr>
+<td>
+<code>
+ store_count_in
+</code>
+</td>
+<td>
+ Store Count In
+ <br/>
+ <small>
+ Optional int variable that gets the number of nodes in the group every frame (e.g. to show "3 selected" in a Label).
+</small>
+</td>
+</tr>
+
+</tbody>
+</table>
+<details class="brick-guidance collapsible-guidance" open="">
+<summary>
+ Using this brick
+</summary>
+<div class="guidance-columns">
+<section class="guidance-panel uses">
+<h4>
+ Typical uses
+</h4>
+<ul>
+<li>
+ Outline selected units: Group (In Group: selected) → Highlight (While Active).
+</li>
+<li>
+ Show a command panel while anything is selected: Group (Count: selected, Greater Than 0).
+</li>
+<li>
+ Open the gate when every enemy is gone: Group (Count: enemies, Equal 0).
+</li>
+</ul>
+</section>
+<section class="guidance-panel example">
+<h4>
+ Example chain
+</h4>
+<div aria-label="Example logic chain" class="logic-chain">
+<span class="chain-node">Group</span>
+<span aria-hidden="true" class="chain-arrow">→</span>
+<span class="chain-node">Gate</span>
+<span aria-hidden="true" class="chain-arrow">→</span>
+<span class="chain-node">Visibility</span>
+</div>
+</section>
+</div>
+<div class="guidance-notes">
+<div class="mini-callout tip">
+<strong>
+ Tip
+</strong>
+ Just Joined and Just Left fire once, so they are good for sounds and one-off effects.
+</div>
+<div class="mini-callout caution">
+<strong>
+ Common mistake
+</strong>
+ Using In Group with a Toggle action. In Group is true every frame, so the toggle flips every frame.
+</div>
+</div>
+<section class="related-bricks">
+<h4>
+ Related bricks
+</h4>
+<div class="related-link-list">
+<a href="actuators-2d.html#group-2d">
+ Group action
+</a>
+<a href="actuators-2d.html#select-2d">
+ Select
+</a>
+<a href="sensors-2d.html#compare-variable-common">
+ Compare Variable
+</a>
+</div>
+</section>
+</details>
+</section>
+
 <section class="brick sensor" data-compatibility="3d 2d" data-search="Input Detects input actions from Project &gt; Input Map. Supports button presses, any-action checks, and analog joystick axis input. Triggers" id="input-map-common">
 <div class="brick-heading">
 <span class="badge">
@@ -2121,7 +2384,7 @@ When <code>variable_name</code> matches an Array variable, the Evaluation Type m
           Menu
          </strong>
 <span>
-          Right-click → Triggers
+          Right-click → Triggers → Input
          </span>
 </div>
 </div>
@@ -2263,6 +2526,27 @@ When <code>variable_name</code> matches an Array variable, the Evaluation Type m
            </small>
 </td>
 </tr>
+<tr>
+<td>
+<code>
+ repeat_every
+</code>
+</td>
+<td>
+ Repeat Every
+ <br/>
+ <small>
+ Default:
+ <code>
+  0.0
+ </code>
+</small>
+ <br/>
+ <small>
+ Fire rate while held, in seconds. 0 = active every frame while held (normal Pressed). Above 0 = active for one frame right away, then once every this many seconds while held. Also acts as a cooldown, so tapping can't fire faster. Example: 0.2 = 5 shots per second. Ignored when Invert is on. Accepts a number (0.2) or a variable name (fire_rate).
+</small>
+</td>
+</tr>
 </tbody>
 </table>
 <details class="brick-guidance collapsible-guidance" open="">
@@ -2354,6 +2638,390 @@ When <code>variable_name</code> matches an Array variable, the Evaluation Type m
 </figcaption>
 </figure>
 </section>
+<section class="brick sensor" data-compatibility="3d 2d ui" data-search="Inventory Checks an inventory: has an item, has room, full, empty, a slot clicked, or changed. items has item key locked door count full empty slot clicked Triggers" id="inventory-common">
+<div class="brick-heading">
+<span class="badge">
+         trigger • 2d
+        </span>
+<h2>
+         Inventory
+        </h2>
+<div class="brick-xp-meta">
+<span class="compatibility-badge compatibility-3d" title="Available for 3D nodes">
+          3D
+         </span>
+<span class="compatibility-badge compatibility-2d" title="Available for 2D nodes">
+          2D
+         </span>
+<span class="compatibility-badge compatibility-ui" title="Available for UI nodes">
+          UI
+         </span>
+</div>
+</div>
+<p>
+        Checks an inventory: has an item, has room, full, empty, a slot clicked, or changed.
+       </p>
+<h3>
+        What each check does
+       </h3>
+<ul class="brick-description-list">
+<li><b>Has Item:</b> on while the inventory holds at least <b>Amount</b> of <b>Item</b> (all slots added together). <b>Store Count</b> can copy how many there are into a number variable.</li>
+<li><b>Has Room For:</b> on while <b>Amount</b> more of <b>Item</b> would fit (on top of existing stacks or in empty slots).</li>
+<li><b>Is Full:</b> on while every slot is used. <b>Is Empty:</b> on while no slot holds anything.</li>
+<li><b>Slot Clicked:</b> on for one frame each time the player clicks a slot in the grid. Leave <b>Item</b> empty for any slot, or name an item to react only to slots holding it. Needs an Inventory action running <b>Show In Grid</b> on that grid.</li>
+<li><b>Changed:</b> on for one frame whenever anything in the inventory changes, and once when the scene starts.</li>
+</ul>
+<div class="callout note how-to">
+<strong>How to use it</strong>
+<ol class="chapter-steps">
+<li><span><b>Use the same inventory.</b> Set <b>Inventory Variable</b> to the Array variable your Inventory actions use (usually the global <code>inventory</code>), and make sure <b>Use in this script</b> is ticked for it in the <b>Globals</b> tab of this node.</span></li>
+<li><span><b>Add the trigger:</b> <b>Right-click → Triggers → Player Systems → Inventory</b>.</span></li>
+<li><span><b>Choose the Check</b> (see <i>What each check does</i> above) and fill in the fields it shows. Item names come from the item list you made on an Inventory action; pick them with the ▾ button.</span></li>
+<li><span><b>Connect it</b> to a Gate and the actions that should run. Combine it with other triggers in an AND Gate to add a condition (for example "touching the door" AND "has the key").</span></li>
+<li><span><b>Press Apply Code</b>, then run the scene.</span></li>
+</ol>
+</div>
+<div class="callout tip">
+<strong>Recipe: a coin counter that also shows 0</strong>
+<p>The Text action is a UI action, so build this on a UI node such as your <code>CoinLabel</code> (tick <code>inventory</code> under <b>Use in this script</b> there too). Set this trigger to <b>Has Item</b>, Item <code>Coin</code>, <b>Store Count</b> <code>coin_count</code> (an int variable), and connect it to a <b>Text</b> action that shows <code>coin_count</code> with the prefix <code>Coins: </code>. Store Count updates every frame, but actions only run while the trigger is on, and Has Item is off when there are no coins. To show <code>Coins: 0</code> too, connect this trigger <b>and</b> an Always trigger to an <b>OR</b> Gate.</p>
+</div>
+<div class="callout tip">
+<strong>Recipe: only pick up what fits</strong>
+<p>On a pickup: the Collision trigger and an Inventory trigger set to <b>Has Room For</b> (Item <code>Potion</code>, Amount 1, Slots = your grid's size) go into one AND Gate → Inventory (Add Item) → remove the pickup. When the bag is full, the pickup stays on the ground.</p>
+</div>
+<div class="callout tip">
+<strong>Recipe: a locked door</strong>
+<p>Locked door: on the door, a Collision 2D trigger (the player touches it) and an Inventory trigger (Has Item <code>Key</code>) both go into one <b>AND</b> Gate, which opens the door. Add an Inventory action (Remove Item <code>Key</code>) to the same Gate if the key is used up.</p>
+</div>
+<div class="meta-grid">
+<div>
+<strong>
+          Menu
+         </strong>
+<span>
+          Right-click → Triggers → Player Systems
+         </span>
+</div>
+</div>
+<h3>
+        Options
+       </h3>
+<table class="option-table">
+<thead>
+<tr>
+<th>
+           Property
+          </th>
+<th>
+           Details
+          </th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>
+<code>
+            inventory_variable
+           </code>
+</td>
+<td>
+           Inventory Variable
+           <br/>
+<small>
+            Default:
+            <code>
+             inventory
+            </code>
+           </small>
+           <br/>
+<small>
+            The Array variable that holds the inventory (the same one the Inventory actions use).
+           </small>
+</td>
+</tr>
+<tr>
+<td>
+<code>
+            check
+           </code>
+</td>
+<td>
+           Check
+           <br/>
+<small>
+            Choices: Has Item, Has Room For, Is Full, Is Empty, Slot Clicked, Changed
+           </small>
+           <br/>
+<small>
+            Default:
+            <code>
+             Has Item
+            </code>
+           </small>
+           <br/>
+<small>
+            What to check.
+           </small>
+</td>
+</tr>
+<tr>
+<td>
+<code>
+            item
+           </code>
+</td>
+<td>
+           Item
+           <br/>
+<small>
+            Has Item, Has Room For and Slot Clicked. The item's name, as written in the item list. For Slot Clicked, leave blank to react to any slot.
+           </small>
+</td>
+</tr>
+<tr>
+<td>
+<code>
+            amount
+           </code>
+</td>
+<td>
+           Amount
+           <br/>
+<small>
+            Default:
+            <code>
+             1
+            </code>
+           </small>
+           <br/>
+<small>
+            Has Item and Has Room For. How many. A number or a variable.
+           </small>
+</td>
+</tr>
+<tr>
+<td>
+<code>
+            slots
+           </code>
+</td>
+<td>
+           Slots
+           <br/>
+<small>
+            Default:
+            <code>
+             20
+            </code>
+           </small>
+           <br/>
+<small>
+            Has Room For. How many slots the inventory has (the same number as on the Inventory action's Add Item).
+           </small>
+</td>
+</tr>
+<tr>
+<td>
+<code>
+            grid_node_name
+           </code>
+</td>
+<td>
+           Grid Node Name
+           <br/>
+<small>
+            Default:
+            <code>
+             ItemGrid
+            </code>
+           </small>
+           <br/>
+<small>
+            Slot Clicked. The grid of slots. Its Show In Grid action must be running. Type its name, or Ctrl-drag the grid here from the Scene dock.
+           </small>
+</td>
+</tr>
+<tr>
+<td>
+<code>
+            store_count
+           </code>
+</td>
+<td>
+           Store Count
+           <br/>
+<small>
+            Has Item. Optional number variable that always gets how many of the item the inventory holds.
+           </small>
+</td>
+</tr>
+<tr>
+<td>
+<code>
+            store_slot
+           </code>
+</td>
+<td>
+           Store Slot
+           <br/>
+<small>
+            Slot Clicked. Optional number variable that gets the clicked slot (1 is the first slot).
+           </small>
+</td>
+</tr>
+<tr>
+<td>
+<code>
+            store_item
+           </code>
+</td>
+<td>
+           Store Item
+           <br/>
+<small>
+            Slot Clicked. Optional String variable that gets the name of the clicked item (blank for an empty slot).
+           </small>
+</td>
+</tr>
+<tr>
+<td>
+<code>
+            item_list
+           </code>
+</td>
+<td>
+           Item List
+           <br/>
+<small>
+            Default:
+            <code>
+             res://item_list.tres
+            </code>
+           </small>
+           <br/>
+<small>
+            Has Room For. The item list, used for each item's stack size.
+           </small>
+</td>
+</tr>
+</tbody>
+</table>
+<details class="brick-guidance collapsible-guidance" open="">
+<summary>
+         Using this brick
+        </summary>
+<div class="guidance-columns">
+<section class="guidance-panel uses">
+<h4>
+           Typical uses
+          </h4>
+<ul>
+<li>
+            Locked doors and gates that need a key in the inventory.
+           </li>
+<li>
+            Showing a coin or ammo count with Store Count and a Text action.
+           </li>
+<li>
+            Leaving a pickup on the ground when the inventory has no room.
+           </li>
+<li>
+            Reacting to a click on an item in the inventory grid (drink, equip, drop).
+           </li>
+<li>
+            Showing an "Inventory full" message with Is Full.
+           </li>
+</ul>
+</section>
+<section class="guidance-panel example">
+<h4>
+           Example chain
+          </h4>
+<div aria-label="Example logic chain" class="logic-chain">
+<span class="chain-node">
+            Collision 2D
+           </span>
+<span aria-hidden="true" class="chain-arrow">
+            →
+           </span>
+<span class="chain-node">
+            Inventory (Has Item: Key)
+           </span>
+<span aria-hidden="true" class="chain-arrow">
+            →
+           </span>
+<span class="chain-node">
+            Gate (AND)
+           </span>
+<span aria-hidden="true" class="chain-arrow">
+            →
+           </span>
+<span class="chain-node">
+            Position 2D
+           </span>
+</div>
+</section>
+</div>
+<div class="guidance-notes">
+<div class="mini-callout caution">
+<strong>
+           Common mistake
+          </strong>
+          Slot Clicked never turns on when nothing is running Show In Grid on that grid: the clicks are counted by Show In Grid.
+         </div>
+<div class="mini-callout caution">
+<strong>
+           Common mistake
+          </strong>
+          Expecting Has Item's actions to run at 0. Store Count still updates, but the trigger is off; add an Always trigger with an OR Gate.
+         </div>
+<div class="mini-callout tip">
+<strong>
+           Tip
+          </strong>
+          Changed also fires once when the scene starts, which is handy for drawing a counter the first time.
+         </div>
+<div class="mini-callout tip">
+<strong>
+           Tip
+          </strong>
+          For "not" checks, connect the trigger to a NOR Gate. For example Is Full and Is Empty into one NOR Gate means "has some items and still has room".
+         </div>
+</div>
+<section class="related-bricks">
+<h4>
+          Related bricks
+         </h4>
+<div class="related-link-list">
+<a href="actuators-2d.html#inventory-2d">
+           Inventory action
+          </a>
+<a href="sensors-2d.html#collision-2d-2d">
+           Collision 2D
+          </a>
+<a href="sensors-2d.html#compare-variable-common">
+           Compare Variable
+          </a>
+<a href="actuators-ui.html#text-ui">
+           Text (UI)
+          </a>
+</div>
+</section>
+</details>
+<figure class="screenshot compact">
+<div class="screenshot-image">
+<img alt="Inventory trigger brick in the Logic Bricks editor" decoding="async" loading="lazy" src="assets/images/screenshots/bricks/inventorysensor-2d.png"/>
+</div>
+<figcaption>
+<strong class="screenshot-caption-title">
+          Inventory
+         </strong>
+<span>
+
+         </span>
+</figcaption>
+</figure>
+</section>
 <section class="brick sensor" data-compatibility="3d 2d ui" data-search="Mouse Detects mouse buttons, wheel movement, mouse motion, and mouse hover ray hits. Triggers" id="mouse-common">
 <div class="brick-heading">
 <span class="badge">
@@ -2377,13 +3045,15 @@ When <code>variable_name</code> matches an Array variable, the Evaluation Type m
 <p>
         Detects mouse buttons, wheel movement, mouse motion, and mouse hover ray hits.
        </p>
+<div class="callout tip"><strong>UI</strong>
+<p><b>Ignore UI</b>: a click or hover while the mouse is over a button, panel or inventory slot doesn't count.</p></div>
 <div class="meta-grid">
 <div>
 <strong>
           Menu
          </strong>
 <span>
-          Right-click → Triggers
+          Right-click → Triggers → Input
          </span>
 </div>
 </div>
@@ -2394,179 +3064,210 @@ When <code>variable_name</code> matches an Array variable, the Evaluation Type m
 <thead>
 <tr>
 <th>
-           Property
-          </th>
+ Property
+</th>
 <th>
-           Details
-          </th>
+ Details
+</th>
 </tr>
 </thead>
 <tbody>
 <tr>
 <td>
 <code>
-            detection_type
-           </code>
+ detection_type
+</code>
 </td>
 <td>
-           Detection Type
-           <br/>
-<small>
-            Choices: Button, Wheel, Movement, Hover Object, Hover Any
-           </small>
-           <br/>
-<small>
-            Default:
-            <code>
-             Button
-            </code>
-           </small>
-           <br/>
-<small>
-            What mouse event to detect: Button, Wheel, Movement, Hover Object, or Hover Any.
-           </small>
-</td>
-</tr>
-<tr>
-<td>
-<code>
-            mouse_button
-           </code>
-</td>
-<td>
-           Mouse Button
-           <br/>
-<small>
-            Choices: Left, Right, Middle
-           </small>
-           <br/>
-<small>
-            Default:
-            <code>
-             Left
-            </code>
-           </small>
-           <br/>
-<small>
-            Which mouse button to detect: Left, Right, or Middle.
-           </small>
+ Detection Type
+ <br/>
+ <small>
+ Choices: Button, Wheel, Movement, Hover Object, Hover Any
+</small>
+ <br/>
+ <small>
+ Default:
+ <code>
+  Button
+ </code>
+</small>
+ <br/>
+ <small>
+ What mouse event to detect: Button, Wheel, Movement, Hover Object, or Hover Any.
+</small>
 </td>
 </tr>
 <tr>
 <td>
 <code>
-            button_state
-           </code>
+ mouse_button
+</code>
 </td>
 <td>
-           Button State
-           <br/>
-<small>
-            Choices: Pressed, Released, Held
-           </small>
-           <br/>
-<small>
-            Default:
-            <code>
-             Pressed
-            </code>
-           </small>
-           <br/>
-<small>
-            When to activate: Pressed, Released, or Held.
-           </small>
-</td>
-</tr>
-<tr>
-<td>
-<code>
-            wheel_direction
-           </code>
-</td>
-<td>
-           Wheel Direction
-           <br/>
-<small>
-            Choices: Up, Down
-           </small>
-           <br/>
-<small>
-            Default:
-            <code>
-             Up
-            </code>
-           </small>
-           <br/>
-<small>
-            Which wheel direction to detect.
-           </small>
+ Mouse Button
+ <br/>
+ <small>
+ Choices: Left, Right, Middle
+</small>
+ <br/>
+ <small>
+ Default:
+ <code>
+  Left
+ </code>
+</small>
+ <br/>
+ <small>
+ Which mouse button to detect: Left, Right, or Middle.
+</small>
 </td>
 </tr>
 <tr>
 <td>
 <code>
-            movement_threshold
-           </code>
+ button_state
+</code>
 </td>
 <td>
-           Movement Threshold
-           <br/>
-<small>
-            Default:
-            <code>
-             0.1
-            </code>
-           </small>
-           <br/>
-<small>
-            Minimum mouse movement before the trigger activates.
-           </small>
-</td>
-</tr>
-<tr>
-<td>
-<code>
-            target_node_name
-           </code>
-</td>
-<td>
-           Target Node Name
-           <br/>
-<small>
-            Default:
-            <code>
-             self
-            </code>
-           </small>
-           <br/>
-<small>
-            For Hover Object: self, or the name/path of a child node to detect under the mouse. The target or one of its child collision objects must be hit by the ray.
-           </small>
+ Button State
+ <br/>
+ <small>
+ Choices: Pressed, Released, Held
+</small>
+ <br/>
+ <small>
+ Default:
+ <code>
+  Pressed
+ </code>
+</small>
+ <br/>
+ <small>
+ When to activate: Pressed, Released, or Held.
+</small>
 </td>
 </tr>
 <tr>
 <td>
 <code>
-            check_interval
-           </code>
+ wheel_direction
+</code>
 </td>
 <td>
-           Check Interval
-           <br/>
-<small>
-            Range: 0.0 to 5.0
-           </small>
-           <br/>
-<small>
-            Default:
-            <code>
-             0.0
-            </code>
-           </small>
-           <br/>
-<small>
-            Hover modes: seconds between checks. 0 = check every frame.<br/>Each hover check casts a ray, so checking less often saves work when many objects use hover; between checks the trigger keeps its last result. 0.05 to 0.1 still feels instant.
-           </small>
+ Wheel Direction
+ <br/>
+ <small>
+ Choices: Up, Down
+</small>
+ <br/>
+ <small>
+ Default:
+ <code>
+  Up
+ </code>
+</small>
+ <br/>
+ <small>
+ Which wheel direction to detect.
+</small>
+</td>
+</tr>
+<tr>
+<td>
+<code>
+ movement_threshold
+</code>
+</td>
+<td>
+ Movement Threshold
+ <br/>
+ <small>
+ Default:
+ <code>
+  0.1
+ </code>
+</small>
+ <br/>
+ <small>
+ Minimum mouse movement before the trigger activates.
+</small>
+</td>
+</tr>
+<tr>
+<td>
+<code>
+ target_node_name
+</code>
+</td>
+<td>
+ Target Node Name
+ <br/>
+ <small>
+ Default:
+ <code>
+  self
+ </code>
+</small>
+ <br/>
+ <small>
+ For Hover Object: self, or the name/path of a child node to detect under the mouse. The target or one of its child collision objects (a body or an Area3D/Area2D hotspot) must be under the mouse.
+</small>
+</td>
+</tr>
+<tr>
+<td>
+<code>
+ check_interval
+</code>
+</td>
+<td>
+ Check Interval
+ <br/>
+ <small>
+ Default:
+ <code>
+  0.0
+ </code>
+</small>
+ <br/>
+ <small>
+ Hover modes: seconds between checks. 0 = check every frame.<br/>Each hover check casts a ray, so checking less often saves work when many objects use hover; between checks the trigger keeps its last result. 0.05 to 0.1 still feels instant.
+</small>
+</td>
+</tr>
+<tr>
+<td>
+<code>
+ ignore_ui
+</code>
+</td>
+<td>
+ Ignore UI
+ <br/>
+ <small>
+ Default:
+ <code>
+  true
+ </code>
+</small>
+ <br/>
+ <small>
+ 2D/3D only: a click or hover while the mouse is over UI (a button, panel, inventory slot or dialog box) doesn&#x27;t count, so clicking the inventory doesn&#x27;t also click the object behind it.<br/>An invisible layout node covering most of the screen (like a UI scene&#x27;s full-screen root Control) doesn&#x27;t count as UI.
+</small>
+</td>
+</tr>
+<tr>
+<td>
+<code>
+ store_clicked_object_in
+</code>
+</td>
+<td>
+ Store Clicked Object In
+ <br/>
+ <small>
+ Button: optional String variable that gets the name of the object under the mouse when the trigger fires ("" when it hits nothing). In 3D a click on a helper child (StaticBody3D, Area3D, CollisionShape...) reports its parent's name, e.g. "Barracks".
+</small>
 </td>
 </tr>
 </tbody>
@@ -2677,7 +3378,7 @@ When <code>variable_name</code> matches an Array variable, the Evaluation Type m
           Menu
          </strong>
 <span>
-          Right-click → Triggers
+          Right-click → Triggers → Timing
          </span>
 </div>
 </div>
@@ -2983,6 +3684,211 @@ When <code>variable_name</code> matches an Array variable, the Evaluation Type m
 </figcaption>
 </figure>
 </section>
+<section class="brick sensor" data-compatibility="3d 2d ui" data-search="Remembered Fires when this object, or a named flag, was marked by the Remember action, even on an earlier visit to this scene. Triggers" id="remembered-common">
+<div class="brick-heading">
+<span class="badge">
+ trigger • common
+</span>
+<h2>
+ Remembered
+</h2>
+<div class="brick-xp-meta">
+<span class="compatibility-badge compatibility-3d" title="Available for 3D nodes">
+ 3D
+</span>
+<span class="compatibility-badge compatibility-2d" title="Available for 2D nodes">
+ 2D
+</span>
+<span class="compatibility-badge compatibility-ui" title="Available for UI nodes">
+ UI
+</span>
+</div>
+</div>
+<p>
+ Fires when this object, or a named flag, was marked by the Remember action, even on an earlier visit to this scene.
+</p>
+<div class="callout tip"><strong>When it fires</strong>
+<p>With <b>Fire Once</b> on (default), it fires one time: right away when the scene loads if the object was already remembered, or later at the moment it gets remembered (for example when another object sets a Named Flag). Turn Fire Once off to fire every frame while it is remembered.</p></div>
+<div class="meta-grid">
+<div>
+<strong>
+ Menu
+</strong>
+<span>
+ Right-click → Triggers → Logic
+</span>
+</div>
+</div>
+<h3>
+ Options
+</h3>
+<table class="option-table">
+<thead>
+<tr>
+<th>
+ Property
+</th>
+<th>
+ Details
+</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>
+<code>
+ what
+</code>
+</td>
+<td>
+ What
+ <br/>
+ <small>
+ Choices: This Object, Named Flag
+</small>
+ <br/>
+ <small>
+ Default:
+ <code>
+  This Object
+ </code>
+</small>
+ <br/>
+ <small>
+ This Object: was this object remembered?<br/>Named Flag: was a flag with this name remembered (by any object, in any scene)?
+</small>
+</td>
+</tr>
+<tr>
+<td>
+<code>
+ flag_name
+</code>
+</td>
+<td>
+ Flag Name
+ <br/>
+ <small>
+ Shown when What is Named Flag.
+</small>
+ <br/>
+ <small>
+ The flag's name, the same one used in the Remember action.
+</small>
+</td>
+</tr>
+<tr>
+<td>
+<code>
+ fire_once
+</code>
+</td>
+<td>
+ Fire Once
+ <br/>
+ <small>
+ Default:
+ <code>
+  true
+ </code>
+</small>
+ <br/>
+ <small>
+ On: fires once, as soon as it is remembered (right away when the scene loads, or later when another object remembers the flag).<br/>Off: fires every frame while it is remembered.
+</small>
+</td>
+</tr>
+</tbody>
+</table>
+<details class="brick-guidance collapsible-guidance" open="">
+<summary>
+ Using this brick
+</summary>
+<div class="guidance-columns">
+<section class="guidance-panel uses">
+<h4>
+ Typical uses
+</h4>
+<ul>
+<li>
+ An opened chest starts open: Remembered → hide the lid.
+</li>
+<li>
+ A defeated boss stays gone: Remembered (Named Flag) → End Object.
+</li>
+<li>
+ A gate opens once a switch somewhere else was used.
+</li>
+</ul>
+</section>
+<section class="guidance-panel example">
+<h4>
+ Example chain
+</h4>
+<div aria-label="Example logic chain" class="logic-chain">
+<span class="chain-node">
+ Remembered
+</span>
+<span aria-hidden="true" class="chain-arrow">
+ →
+</span>
+<span class="chain-node">
+ Gate
+</span>
+<span aria-hidden="true" class="chain-arrow">
+ →
+</span>
+<span class="chain-node">
+ Visibility
+</span>
+</div>
+</section>
+</div>
+<div class="guidance-notes">
+<div class="mini-callout tip">
+<strong>
+ Tip
+</strong>
+ Use the exact same flag name in Remember and Remembered. Copying the name avoids typos.
+</div>
+<div class="mini-callout caution">
+<strong>
+ Common mistake
+</strong>
+ Expecting it to remember things between runs of the game without saving. Remembered objects last until the game closes unless Save / Load (Global Variables) saves them.
+</div>
+</div>
+<section class="related-bricks">
+<h4>
+ Related bricks
+</h4>
+<div class="related-link-list">
+<a href="actuators-2d.html#remember-2d">
+ Remember
+</a>
+<a href="actuators-2d.html#save-load-2d">
+ Save / Load
+</a>
+<a href="sensors-2d.html#compare-variable-common">
+ Compare Variable
+</a>
+</div>
+</section>
+</details>
+<figure class="screenshot compact">
+<div class="screenshot-image">
+<img alt="Remembered brick in the Logic Bricks editor" decoding="async" loading="lazy" src="assets/images/screenshots/bricks/rememberedsensor-2d.png"/>
+</div>
+<figcaption>
+<strong class="screenshot-caption-title">
+ Remembered
+</strong>
+<span>
+</span>
+</figcaption>
+</figure>
+</section>
+
 <section class="brick sensor" data-compatibility="3d 2d" data-search="Signal Receive Detects signals sent by a Signal Send Action. Listens for a specific Signal name. Triggers" id="signal-common">
 <div class="brick-heading">
 <span class="badge">
@@ -3001,15 +3907,17 @@ When <code>variable_name</code> matches an Array variable, the Evaluation Type m
 </div>
 </div>
 <p>
-        Detects signals sent by a Signal Send Action. Listens for a specific Signal name.
-       </p>
+ Detects signals sent by a Signal Send Action. Listens for a specific Signal name.
+</p>
+<div class="callout tip" data-version="3.11"><strong>Store Value In</strong>
+<p>Puts the value sent with the signal into one of this node's variables (or a global), converted to that variable's type: <code>2</code> goes into an int as 2, <code>true</code> into a bool. The sender is remembered too, so <a href="actuators-2d.html#signal-2d">Signal Send → Reply To Sender</a> and <a href="actuators-2d.html#knockback-2d-2d">Knockback → Signal Sender</a> can use it.</p></div>
 <div class="meta-grid">
 <div>
 <strong>
           Menu
          </strong>
 <span>
-          Right-click → Triggers
+          Right-click → Triggers → Logic
          </span>
 </div>
 </div>
@@ -3020,72 +3928,86 @@ When <code>variable_name</code> matches an Array variable, the Evaluation Type m
 <thead>
 <tr>
 <th>
-           Property
-          </th>
+ Property
+</th>
 <th>
-           Details
-          </th>
+ Details
+</th>
 </tr>
 </thead>
 <tbody>
 <tr>
 <td>
 <code>
-            signal_name
-           </code>
+ signal_name
+</code>
 </td>
 <td>
-           Signal Name
-           <br/>
-<small>
-            Signal name to listen for.<br/>Must match what the Signal Send Action sends.
-           </small>
-</td>
-</tr>
-<tr>
-<td>
-<code>
-            match_mode
-           </code>
-</td>
-<td>
-           Match Mode
-           <br/>
-<small>
-            Choices: Exact, Contains, Starts With
-           </small>
-           <br/>
-<small>
-            Default:
-            <code>
-             Exact
-            </code>
-           </small>
-           <br/>
-<small>
-            Exact: Signal name must match exactly<br/>Contains: Signal name contains the text<br/>Starts With: Signal name starts with the text
-           </small>
+ Signal Name
+ <br/>
+ <small>
+ Signal name to listen for.<br/>Must match what the Signal Send Action sends.
+</small>
 </td>
 </tr>
 <tr>
 <td>
 <code>
-            response_delay
-           </code>
+ match_mode
+</code>
 </td>
 <td>
-           Response Delay
-           <br/>
-<small>
-            Default:
-            <code>
-             0.0
-            </code>
-           </small>
-           <br/>
-<small>
-            Seconds to wait after receiving the message before activating.<br/>0 = activate immediately on the same frame the message arrives.
-           </small>
+ Match Mode
+ <br/>
+ <small>
+ Choices: Exact, Contains, Starts With
+</small>
+ <br/>
+ <small>
+ Default:
+ <code>
+  Exact
+ </code>
+</small>
+ <br/>
+ <small>
+ Exact: Signal name must match exactly<br/>Contains: Signal name contains the text<br/>Starts With: Signal name starts with the text
+</small>
+</td>
+</tr>
+<tr>
+<td>
+<code>
+ response_delay
+</code>
+</td>
+<td>
+ Response Delay
+ <br/>
+ <small>
+ Default:
+ <code>
+  0.0
+ </code>
+</small>
+ <br/>
+ <small>
+ Seconds to wait after receiving the message before activating.<br/>0 = activate immediately on the same frame the message arrives.
+</small>
+</td>
+</tr>
+<tr>
+<td>
+<code>
+ store_value_in
+</code>
+</td>
+<td>
+ Store Value In
+ <br/>
+ <small>
+ Optional. Puts the value sent with the signal into this variable (a number goes into an int or float, true/false into a bool).<br/>The sender is also remembered, so Signal Send can Reply To Sender.
+</small>
 </td>
 </tr>
 </tbody>
@@ -3101,11 +4023,11 @@ When <code>variable_name</code> matches an Array variable, the Evaluation Type m
           </h4>
 <ul>
 <li>
-            React to events sent from other objects, such as a switch opening a door elsewhere in the level.
-           </li>
+ React to events from other objects.
+</li>
 <li>
-            Update the UI when gameplay sends a signal such as player_hit.
-           </li>
+ Take damage: store the hit&#x27;s value in damage_taken, then subtract it from health.
+</li>
 </ul>
 </section>
 <section class="guidance-panel example">
@@ -3173,6 +4095,368 @@ When <code>variable_name</code> matches an Array variable, the Evaluation Type m
 </figcaption>
 </figure>
 </section>
+<section class="brick sensor" data-compatibility="3d 2d" data-search="Status Effect trigger active started ended speed up slow down stunned invincible Triggers" id="status-effect-common">
+<div class="brick-heading">
+<span class="badge">
+ trigger • common
+</span>
+<h2>
+ Status Effect
+</h2>
+<div class="brick-xp-meta">
+<span class="compatibility-badge compatibility-3d" title="Available for 3D nodes">
+ 3D
+</span>
+<span class="compatibility-badge compatibility-2d" title="Available for 2D nodes">
+ 2D
+</span>
+</div>
+</div>
+<p>
+ Checks a Status Effect on this node (from the Status Effect action).
+</p>
+<div class="meta-grid">
+<div>
+<strong>
+ Menu
+</strong>
+<span>
+ Right-click → Triggers → Logic
+</span>
+</div>
+</div>
+<h3>
+ Options
+</h3>
+<table class="option-table">
+<thead>
+<tr>
+<th>
+ Property
+</th>
+<th>
+ Details
+</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>
+<code>
+ effect
+</code>
+</td>
+<td>
+ Effect
+ <br/>
+ <small>
+ Choices: Speed Up, Slow Down, Stunned, Invincible
+</small>
+ <br/>
+ <small>
+ Default:
+ <code>
+  Speed Up
+ </code>
+</small>
+ <br/>
+ <small>
+ Which effect to check.
+</small>
+</td>
+</tr>
+<tr>
+<td>
+<code>
+ check
+</code>
+</td>
+<td>
+ Check
+ <br/>
+ <small>
+ Choices: Active, Not Active, Started, Ended
+</small>
+ <br/>
+ <small>
+ Default:
+ <code>
+  Active
+ </code>
+</small>
+ <br/>
+ <small>
+ Active: every frame while it lasts.<br/>Not Active: every frame while it doesn't.<br/>Started: once, when it starts.<br/>Ended: once, when it runs out or is removed.
+</small>
+</td>
+</tr>
+<tr>
+<td>
+<code>
+ store_time_left_in
+</code>
+</td>
+<td>
+ Store Time Left In
+ <br/>
+ <small>
+ Optional float variable that gets the seconds left (0 when not active).
+</small>
+</td>
+</tr>
+
+</tbody>
+</table>
+<details class="brick-guidance collapsible-guidance" open="">
+<summary>
+ Using this brick
+</summary>
+<div class="guidance-columns">
+<section class="guidance-panel uses">
+<h4>
+ Typical uses
+</h4>
+<ul>
+<li>
+ Speed Up Started → Screen Shake (Boost preset).
+</li>
+<li>
+ Invincible Active → Object Flash.
+</li>
+<li>
+ Stunned Ended → Animation (get up).
+</li>
+</ul>
+</section>
+<section class="guidance-panel example">
+<h4>
+ Example chain
+</h4>
+<div aria-label="Example logic chain" class="logic-chain">
+<span class="chain-node">Status Effect</span>
+<span aria-hidden="true" class="chain-arrow">→</span>
+<span class="chain-node">Gate</span>
+<span aria-hidden="true" class="chain-arrow">→</span>
+<span class="chain-node">Object Flash</span>
+</div>
+</section>
+</div>
+<div class="guidance-notes">
+<div class="mini-callout tip">
+<strong>
+ Tip
+</strong>
+ Started and Ended fire once, so they are the place for sounds and one-off effects.
+</div>
+<div class="mini-callout caution">
+<strong>
+ Common mistake
+</strong>
+ Checking a different node. This trigger reads the effects on the node it is on.
+</div>
+</div>
+<section class="related-bricks">
+<h4>
+ Related bricks
+</h4>
+<div class="related-link-list">
+<a href="actuators-2d.html#status-effect-2d">
+ Status Effect action
+</a>
+<a href="sensors-2d.html#timer-common">
+ Timer
+</a>
+</div>
+</section>
+</details>
+</section>
+
+<section class="brick sensor" data-compatibility="3d 2d" data-search="Timer trigger countdown each second finished running lap best lap Triggers" id="timer-common">
+<div class="brick-heading">
+<span class="badge">
+ trigger • common
+</span>
+<h2>
+ Timer
+</h2>
+<div class="brick-xp-meta">
+<span class="compatibility-badge compatibility-3d" title="Available for 3D nodes">
+ 3D
+</span>
+<span class="compatibility-badge compatibility-2d" title="Available for 2D nodes">
+ 2D
+</span>
+</div>
+</div>
+<p>
+ Reacts to a timer started by the Timer action: each second, when a countdown finishes, while it runs, or on each lap.
+</p>
+<div class="meta-grid">
+<div>
+<strong>
+ Menu
+</strong>
+<span>
+ Right-click → Triggers → Timing
+</span>
+</div>
+</div>
+<h3>
+ Options
+</h3>
+<table class="option-table">
+<thead>
+<tr>
+<th>
+ Property
+</th>
+<th>
+ Details
+</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>
+<code>
+ timer_name
+</code>
+</td>
+<td>
+ Timer Name
+ <br/>
+ <small>
+ Default:
+ <code>
+  timer
+ </code>
+</small>
+ <br/>
+ <small>
+ The timer's name, as in the Timer action.
+</small>
+</td>
+</tr>
+<tr>
+<td>
+<code>
+ check
+</code>
+</td>
+<td>
+ Check
+ <br/>
+ <small>
+ Choices: Each Second, Finished, Running, Started, Lap, New Best Lap
+</small>
+ <br/>
+ <small>
+ Default:
+ <code>
+  Finished
+ </code>
+</small>
+ <br/>
+ <small>
+ Each Second: once each time the whole number changes (3, 2, 1 for a countdown; also once when it starts).<br/>Finished: once, when a countdown reaches 0.<br/>Running: every frame while it counts.<br/>Started: once, when it's started.<br/>Lap: once per Lap (stopwatch).<br/>New Best Lap: once, when a lap beats the best.
+</small>
+</td>
+</tr>
+<tr>
+<td>
+<code>
+ timer_node
+</code>
+</td>
+<td>
+ Timer Node
+ <br/>
+ <small>
+ The node with the Timer action. Blank = this node.
+</small>
+</td>
+</tr>
+<tr>
+<td>
+<code>
+ store_whole_seconds_in
+</code>
+</td>
+<td>
+ Store Whole Seconds In
+ <br/>
+ <small>
+ Optional int variable: the whole seconds (3, 2, 1 for a countdown).
+</small>
+</td>
+</tr>
+
+</tbody>
+</table>
+<details class="brick-guidance collapsible-guidance" open="">
+<summary>
+ Using this brick
+</summary>
+<div class="guidance-columns">
+<section class="guidance-panel uses">
+<h4>
+ Typical uses
+</h4>
+<ul>
+<li>
+ Show 3, 2, 1 with Each Second, then GO! with Finished.
+</li>
+<li>
+ End the level when the level timer runs out.
+</li>
+<li>
+ Celebrate a New Best Lap.
+</li>
+</ul>
+</section>
+<section class="guidance-panel example">
+<h4>
+ Example chain
+</h4>
+<div aria-label="Example logic chain" class="logic-chain">
+<span class="chain-node">Timer</span>
+<span aria-hidden="true" class="chain-arrow">→</span>
+<span class="chain-node">Gate</span>
+<span aria-hidden="true" class="chain-arrow">→</span>
+<span class="chain-node">Text</span>
+</div>
+</section>
+</div>
+<div class="guidance-notes">
+<div class="mini-callout tip">
+<strong>
+ Tip
+</strong>
+ Timer Node reads a timer on another node, such as a game manager that runs the level clock.
+</div>
+<div class="mini-callout caution">
+<strong>
+ Common mistake
+</strong>
+ A timer name that differs from the Timer action's. Names must match exactly.
+</div>
+</div>
+<section class="related-bricks">
+<h4>
+ Related bricks
+</h4>
+<div class="related-link-list">
+<a href="actuators-2d.html#timer-2d">
+ Timer action
+</a>
+<a href="sensors-2d.html#delay-common">
+ Delay
+</a>
+</div>
+</section>
+</details>
+</section>
+
 <div class="page-nav">
 <a class="page-nav-card previous" href="actuators-3d.html">
 <span class="page-nav-label">

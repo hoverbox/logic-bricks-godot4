@@ -1,5 +1,8 @@
 extends RefCounted
 
+const BrickWidget = preload("res://addons/logic_bricks/core/brick_widget.gd")
+const LazyOptionButton = preload("res://addons/logic_bricks/ui/lazy_option_button.gd")
+
 var panel = null
 
 func setup(target_panel) -> void:
@@ -29,7 +32,10 @@ func sync_graph_ui_to_bricks() -> void:
 					brick_instance.set_property(property_name, child.button_pressed)
 				continue
 
-			if control is SpinBox:
+			if control is BrickWidget:
+				# A brick pack's custom widget (core/brick_widget.gd).
+				brick_instance.set_property(property_name, control.get_value())
+			elif control is SpinBox:
 				var spinbox: SpinBox = control
 				var current_value = spinbox.value
 				var property_type = TYPE_NIL
@@ -43,8 +49,8 @@ func sync_graph_ui_to_bricks() -> void:
 					brick_instance.set_property(property_name, current_value)
 			elif control is CheckBox:
 				brick_instance.set_property(property_name, control.button_pressed)
-			elif control is OptionButton:
-				var option_button: OptionButton = control
+			elif control is LazyOptionButton or control is OptionButton:
+				var option_button = control
 				var selected = option_button.selected
 				if selected >= 0:
 					var value = option_button.get_item_metadata(selected)
@@ -53,8 +59,12 @@ func sync_graph_ui_to_bricks() -> void:
 					brick_instance.set_property(property_name, value)
 			elif control is LineEdit:
 				var line_edit: LineEdit = control
-				if not line_edit.editable and not line_edit.tooltip_text.is_empty():
-					brick_instance.set_property(property_name, line_edit.tooltip_text)
+				if line_edit.has_meta("file_path"):
+					# File picker field: the text is only the file name, the full
+					# path is in metadata. (Never read tooltip_text — it holds help text.)
+					brick_instance.set_property(property_name, str(line_edit.get_meta("file_path")))
+				elif not line_edit.editable:
+					pass  # Read-only display field: keep the stored value as-is
 				else:
 					var number_type := TYPE_NIL
 					for prop_def in brick_instance.get_property_definitions():
@@ -285,7 +295,8 @@ func trace_outputs(node_name: String, connections: Array, visited: Dictionary = 
 func get_chain_name_for_controller(controller_node: GraphNode) -> String:
 	if controller_node.has_meta("brick_data"):
 		var brick_data = controller_node.get_meta("brick_data")
-		var brick_class = brick_data["brick_class"]
+		# Pack classes contain ":" ("pack_id:Class"); keep the name a valid identifier.
+		var brick_class = str(brick_data["brick_class"]).replace(":", "__")
 		return brick_class.to_lower().replace("controller", "") + "_" + controller_node.name.replace("brick_node_", "")
 
 	return controller_node.name.replace("brick_node_", "chain_")

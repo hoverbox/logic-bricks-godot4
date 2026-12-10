@@ -96,7 +96,7 @@ func get_tooltip_definitions() -> Dictionary:
 		"_description": "Activates randomly each time it is evaluated.\nPair with a Delay Trigger to control how often it rolls.\nUseful for random behaviors, AI variation, and loot rolls.",
 		"trigger_mode":   "Chance: rolls TRUE with a given probability each evaluation.\nValue: rolls an integer and fires TRUE when it matches the target.\nRange: rolls a whole number from Min to Max and fires every time.\nTurn on Store Value to use the number (for example, a dice roll or a loot table).",
 		"chance_percent": "Probability of firing TRUE (0–100%).\n10 = 10% chance per evaluation.\n100 = always fires.",
-		"target_value":   "The integer the roll must equal to fire TRUE (Value mode).\nThe roll range is [0, target_value * 2] so the target sits in the middle.",
+		"target_value":   "The integer the roll must equal to fire TRUE (Value mode).\nThe roll is centered on the target: from target - N to target + N, where N is the larger of 50 and the target's size.\nSo small targets (like 1 or 7) have a 1 in 101 chance per evaluation.\nFor an exact chance, use Chance mode instead.",
 		"target_min":     "Smallest number the roll can be (Range mode). Included.",
 		"target_max":     "Largest number the roll can be (Range mode). Included.",
 		"use_seed":       "Use a fixed seed for reproducible random sequences.\nSame seed always produces the same sequence of results.",

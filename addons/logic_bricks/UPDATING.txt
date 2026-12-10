@@ -1,0 +1,24 @@
+Updating Logic Bricks
+
+1. Save your work, including new scenes, and stop the running game.
+2. Click Update… beside Documentation in the Logic Bricks panel.
+   You can also use Project > Tools > Update Logic Bricks from ZIP….
+3. Select the teacher-provided ZIP; you do not need to unzip it.
+4. Choose Install & Restart. Godot saves open scenes and restarts.
+
+The ZIP may contain logic_bricks/, addons/logic_bricks/ inside a larger
+project folder, or the addon files directly at the ZIP root.
+The updater checks required addon files and extracts them before replacing
+the whole addons/logic_bricks directory. Obsolete addon files are removed
+from the active install. Project scenes, generated scripts and the
+project-level logic_bricks_global_vars.gd are outside the replacement.
+
+Previous addon files are retained under .godot/logic_bricks_updates/
+inside a dated folder named previous. Custom files stored inside the
+addon also move there. Godot may clear .godot when rebuilding caches;
+copy a backup elsewhere if you need to keep it long term.
+To restore manually, close Godot, move the current addons/logic_bricks
+folder aside and copy the previous folder back as addons/logic_bricks.
+
+Students must install this version manually once to receive the button.
+Afterward they can use the button for future ZIP updates.

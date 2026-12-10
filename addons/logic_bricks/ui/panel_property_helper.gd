@@ -5,11 +5,22 @@ const NodeReferenceLineEdit = preload("res://addons/logic_bricks/ui/node_referen
 const NodeReferenceSync = preload("res://addons/logic_bricks/core/node_reference_sync.gd")
 const TypingAssistance = preload("res://addons/logic_bricks/ui/typing_assistance.gd")
 const VariableUtils = preload("res://addons/logic_bricks/core/logic_brick_variable_utils.gd")
+const FileDropLineEdit = preload("res://addons/logic_bricks/ui/file_drop_line_edit.gd")
+const ImageSlotButton = preload("res://addons/logic_bricks/ui/image_slot_button.gd")
+const LBItemListScript = preload("res://addons/logic_bricks/runtime/lb_item_list.gd")
+const LBItemScript = preload("res://addons/logic_bricks/runtime/lb_item.gd")
+const LazyOptionButton = preload("res://addons/logic_bricks/ui/lazy_option_button.gd")
+const BrickWidget = preload("res://addons/logic_bricks/core/brick_widget.gd")
 
 var panel = null
 var typing_assistance = TypingAssistance.new()
 var _visibility_rules = preload("res://addons/logic_bricks/ui/brick_visibility_rules.gd").new()
 var _pickers = preload("res://addons/logic_bricks/ui/property_pickers.gd").new()
+## Field labels a brick sets with "label" in get_property_definitions(),
+## for the brick whose UI is being built (property name -> label).
+var _label_overrides: Dictionary = {}
+## Set while record lists rebuild after a Target Node change (see _refresh_record_lists).
+var _clear_missing_target_properties := false
 
 func setup(target_panel) -> void:
 	panel = target_panel
@@ -60,6 +71,10 @@ func _select_spinbox_text_on_focus(spinbox: SpinBox) -> void:
 func _create_brick_ui(graph_node: GraphNode, brick_instance) -> void:
 	var properties = brick_instance.get_properties()
 	var prop_definitions = brick_instance.get_property_definitions()
+	_label_overrides.clear()
+	for definition in prop_definitions:
+		if definition is Dictionary and definition.has("label") and definition.has("name"):
+			_label_overrides[str(definition["name"])] = str(definition["label"])
 
 	# Keep incompatible bricks visible, but make the problem obvious.
 	_refresh_compatibility_ui(graph_node, brick_instance)
@@ -148,14 +163,20 @@ func _create_brick_ui(graph_node: GraphNode, brick_instance) -> void:
 				current_group_container = group_body
 				continue
 
+			# A brick pack's custom widget ("widget": "res://.../my_widget.gd").
+			# Falls back to the normal field below if the widget can't be built.
+			var widget_row: Control = _create_widget_field(graph_node, brick_instance, prop_def, property_name, property_value) if prop_def.has("widget") else null
+			if widget_row != null:
+				ui_element = widget_row
+
 			# Check if this is an enum
-			if hint == PROPERTY_HINT_ENUM and not hint_string.is_empty():
+			elif hint == PROPERTY_HINT_ENUM and not hint_string.is_empty():
 				var hbox = HBoxContainer.new()
 				var label = Label.new()
 				label.text = _format_property_name(property_name) + ":"
 				hbox.add_child(label)
 
-				var option_button = OptionButton.new()
+				var option_button = LazyOptionButton.new()
 				option_button.name = "PropertyControl_" + property_name
 
 				# Special case: AnimationPlayer list (find AnimationPlayer children)
@@ -342,24 +363,58 @@ func _create_brick_ui(graph_node: GraphNode, brick_instance) -> void:
 			elif property_type in [TYPE_INT, TYPE_FLOAT] and hint != PROPERTY_HINT_ENUM:
 				ui_element = _create_number_field(graph_node, brick_instance, prop_def, property_name, property_value, property_type)
 
+			# Shared item list editor (Inventory action): edits the LBItemList file.
+			elif prop_def.get("item_list_editor", false):
+				ui_element = _build_item_list_editor(graph_node, brick_instance, prop_def)
+
 			# File path with picker button
+			# Image file shown as a picture slot (click, drag a picture in, right-click clears).
+			elif property_type == TYPE_STRING and prop_def.get("image_picker", false):
+				var image_box := HBoxContainer.new()
+				var image_label := Label.new()
+				image_label.text = _format_property_name(property_name) + ":"
+				image_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				image_box.add_child(image_label)
+				var picture := ImageSlotButton.new()
+				picture.name = "PropertyControl_" + property_name
+				picture.dialog_parent = panel
+				var current_path := str(property_value)
+				picture.show_texture(load(current_path) as Texture2D if not current_path.is_empty() and ResourceLoader.exists(current_path) else null)
+				if not current_path.is_empty():
+					picture.tooltip_text = current_path + "\n" + picture.tooltip_text
+				picture.texture_chosen.connect(func(texture: Texture2D):
+					brick_instance.set_property(property_name, texture.resource_path if texture else "")
+					picture.tooltip_text = (texture.resource_path + "\n" if texture else "") + "Picture: click to choose one, or drag one here from the FileSystem dock.\nRight-click to remove it."
+					panel._save_graph_to_metadata()
+					_update_conditional_visibility(graph_node, brick_instance)
+					typing_assistance.refresh_graph(graph_node))
+				image_box.add_child(picture)
+				ui_element = image_box
+
 			elif property_type == TYPE_STRING and hint == PROPERTY_HINT_FILE:
 				var hbox = HBoxContainer.new()
 				var label = Label.new()
 				label.text = _format_property_name(property_name) + ":"
 				hbox.add_child(label)
 
-				var line_edit = LineEdit.new()
+				var line_edit = FileDropLineEdit.new()
+				line_edit.set_filters(hint_string)
+				line_edit.file_dropped.connect(_on_file_dropped.bind(graph_node, brick_instance, property_name))
 				_select_line_edit_text_on_focus(line_edit)
 				line_edit.name = "PropertyControl_" + property_name
-				# Show just the filename, store full path in metadata
-				var display_text = property_value.get_file() if not property_value.is_empty() else ""
-				line_edit.text = display_text
+				# Repair paths saved by the old tooltip-based sync, which appended the
+				# drag hint to the path ("res://bullet.tscn\nChoose with ...").
+				var clean_path := clean_file_path(property_value)
+				if clean_path != str(property_value):
+					brick_instance.set_property(property_name, clean_path)
+				# Show just the filename; the full path lives in the "file_path" meta
+				# (read back by the graph sync), never in the tooltip.
+				line_edit.text = clean_path.get_file()
 				line_edit.placeholder_text = "Select file..."
 				line_edit.custom_minimum_size = Vector2(120, 0)
 				line_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 				line_edit.editable = false  # Use the file picker button instead
-				line_edit.tooltip_text = property_value  # Full path on hover
+				set_file_line_edit_path(line_edit, clean_path)
 				hbox.add_child(line_edit)
 
 				var button = Button.new()
@@ -376,6 +431,10 @@ func _create_brick_ui(graph_node: GraphNode, brick_instance) -> void:
 			# Logic Brick variable name: free text plus a dropdown of variables already created.
 			elif property_type == TYPE_STRING and prop_def.get("variable_picker", false):
 				ui_element = _create_variable_picker(graph_node, brick_instance, property_name, property_value)
+
+			# Inventory item name: free text plus a dropdown of the item list's items.
+			elif property_type == TYPE_STRING and prop_def.get("item_picker", false):
+				ui_element = _pickers._create_item_picker(graph_node, brick_instance, prop_def, property_name, property_value)
 
 			# Group name: free text / node drag plus a picker of groups used by the project.
 			elif property_type == TYPE_STRING and prop_def.get("group_picker", false):
@@ -417,6 +476,10 @@ func _create_brick_ui(graph_node: GraphNode, brick_instance) -> void:
 				color_btn.color_changed.connect(_on_property_changed.bind(graph_node, property_name))
 				hbox.add_child(color_btn)
 				ui_element = hbox
+
+			# === List of records with several fields each (e.g. dialog lines) ===
+			elif property_type == TYPE_ARRAY and prop_def.has("item_fields"):
+				ui_element = _build_record_list_property(graph_node, brick_instance, prop_def)
 
 			# === Dynamic array list (e.g. track list) ===
 			elif property_type == TYPE_ARRAY:
@@ -609,6 +672,8 @@ func _create_brick_ui(graph_node: GraphNode, brick_instance) -> void:
 
 	# Apply initial conditional visibility based on current property values
 	_update_conditional_visibility(graph_node, brick_instance)
+	# Labels belong to this brick only (Lock-On also has a facing_node field).
+	_label_overrides.clear()
 
 
 func _format_property_name(property_name: String) -> String:
@@ -616,8 +681,15 @@ func _format_property_name(property_name: String) -> String:
 		return "State"
 	if property_name == "all_states":
 		return "All States"
-	# Convert property_name to Display Name
-	return property_name.replace("_", " ").capitalize()
+	if _label_overrides.has(property_name):
+		return str(_label_overrides[property_name])
+	# Convert property_name to Display Name; keep a few words in their usual case.
+	var words := property_name.replace("_", " ").capitalize().split(" ")
+	for i in words.size():
+		match words[i]:
+			"Ui": words[i] = "UI"
+			"Navmesh": words[i] = "NavMesh"
+	return " ".join(words)
 
 func _get_animation_players(graph_node: GraphNode) -> Array[String]:
 	return _pickers._get_animation_players(graph_node)
@@ -766,6 +838,622 @@ func _build_array_property_list(
 		list_vbox.add_child(row)
 
 
+# === Record lists ==============================================================
+# A TYPE_ARRAY property whose definition has "item_fields" is a list of
+# Dictionaries, one row per item, with a text field per key. Definition keys:
+#   item_fields: [{"key", "placeholder", "row" (0, 1, ...), "width" or "expand",
+#                  "tooltip", "file_filters" (adds a file picker),
+#                  "node_reference" (accepts Ctrl-dragged nodes; kept in sync
+#                  on rename), "accepted_node_types"}]
+#                  "kind": "check" (a CheckBox, "label") or "sublist" (a small
+#                  list of Dictionaries with its own "fields", "add_label", "max"),
+#                  "visible_if": {other_key: value} shows the field only then.
+#   item_label: "Line"   item_default: {key: value}
+#   item_copy_previous: [keys] copied from the last item when one is added
+#   item_index_refs: [{"key"} or {"list", "key"}] fields holding item numbers
+#                    (1 = first) that are renumbered when items move or are removed
+
+func _build_record_list_property(graph_node: GraphNode, brick_instance, prop_def: Dictionary) -> VBoxContainer:
+	var property_name := str(prop_def["name"])
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 6)
+
+	# "add_label" puts a labeled add button (e.g. "+ Property") under the list
+	# instead of a "+" next to the title; "hide_title" drops the title row.
+	var add_btn := Button.new()
+	add_btn.tooltip_text = "Add a %s" % str(prop_def.get("item_label", "Item")).to_lower()
+	var bottom_add := prop_def.has("add_label")
+	if not prop_def.get("hide_title", false) or not bottom_add:
+		var header := HBoxContainer.new()
+		var title := Label.new()
+		title.text = _format_property_name(property_name) + ":"
+		title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		header.add_child(title)
+		if not bottom_add:
+			add_btn.text = "+"
+			add_btn.custom_minimum_size = Vector2(28, 0)
+			header.add_child(add_btn)
+		vbox.add_child(header)
+
+	var list_vbox := VBoxContainer.new()
+	list_vbox.name = "RecordListContainer"
+	list_vbox.add_theme_constant_override("separation", 6)
+	list_vbox.set_meta("prop_def", prop_def)
+	vbox.add_child(list_vbox)
+	_fill_record_list(list_vbox, graph_node, brick_instance, prop_def)
+	if bottom_add:
+		add_btn.text = str(prop_def["add_label"])
+		add_btn.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+		vbox.add_child(add_btn)
+
+	add_btn.pressed.connect(func():
+		var records := _record_array(brick_instance, property_name)
+		var new_record: Dictionary = (prop_def.get("item_default", {}) as Dictionary).duplicate(true)
+		if not records.is_empty():
+			for key in prop_def.get("item_copy_previous", []):
+				new_record[key] = (records[-1] as Dictionary).get(key, new_record.get(key, ""))
+		records.append(new_record)
+		_set_record_array(brick_instance, property_name, records)
+		_fill_record_list(list_vbox, graph_node, brick_instance, prop_def)
+		graph_node.reset_size()
+	)
+	return vbox
+
+
+func _fill_record_list(list_vbox: VBoxContainer, graph_node: GraphNode, brick_instance, prop_def: Dictionary) -> void:
+	for c in list_vbox.get_children():
+		list_vbox.remove_child(c)
+		c.queue_free()
+	var property_name := str(prop_def["name"])
+	var item_label := str(prop_def.get("item_label", "Item"))
+	var fields: Array = prop_def.get("item_fields", [])
+	var records := _record_array(brick_instance, property_name)
+	if records.is_empty():
+		if prop_def.has("add_label"):
+			return  # The labeled add button already says what to do.
+		var empty := Label.new()
+		empty.text = "Press + to add a %s." % item_label.to_lower()
+		empty.modulate = Color(1, 1, 1, 0.6)
+		list_vbox.add_child(empty)
+		return
+
+	var row_count := 0
+	for field in fields:
+		row_count = maxi(row_count, int(field.get("row", 0)) + 1)
+
+	for idx in records.size():
+		if idx > 0:
+			list_vbox.add_child(HSeparator.new())
+		var record_box := VBoxContainer.new()
+		record_box.add_theme_constant_override("separation", 4)
+		var rows: Array[HBoxContainer] = []
+		for r in row_count:
+			var hb := HBoxContainer.new()
+			rows.append(hb)
+			record_box.add_child(hb)
+
+		# First row starts with the item's number.
+		var number := Label.new()
+		number.text = "%s %d" % [item_label, idx + 1 + int(prop_def.get("item_number_offset", 0))]
+		number.custom_minimum_size = Vector2(52, 0)
+		rows[0].add_child(number)
+
+		var record: Dictionary = records[idx]
+		for field in fields:
+			if not _record_field_visible(field, record):
+				continue
+			var target_row: HBoxContainer = rows[int(field.get("row", 0))]
+			match str(field.get("kind", "text")):
+				"check":
+					target_row.add_child(_record_check(list_vbox, graph_node, brick_instance, prop_def, idx, field, record))
+				"sublist":
+					target_row.add_child(_record_sublist(list_vbox, graph_node, brick_instance, prop_def, idx, field, record))
+				"target_property":
+					target_row.add_child(_record_target_property(brick_instance, property_name, idx, field, record))
+				_:
+					_add_record_text_field(target_row, brick_instance, property_name, idx, field, record)
+		# Rows with nothing in them (hidden fields) are dropped.
+		for r in range(1, rows.size()):
+			if rows[r].get_child_count() == 0:
+				rows[r].visible = false
+
+		# Move up / move down / remove, at the end of the first row.
+		var spacer := Control.new()
+		spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		rows[0].add_child(spacer)
+		for action in [["▲", "Move up", -1], ["▼", "Move down", 1], ["-", "Remove", 0]]:
+			var btn := Button.new()
+			btn.text = action[0]
+			btn.tooltip_text = action[1]
+			btn.custom_minimum_size = Vector2(26, 0)
+			var step: int = action[2]
+			var capture_idx2 := idx
+			btn.disabled = (step == -1 and idx == 0) or (step == 1 and idx == records.size() - 1)
+			btn.pressed.connect(func():
+				var arr := _record_array(brick_instance, property_name)
+				if capture_idx2 >= arr.size():
+					return
+				var renumber := {}  # old item number -> new item number (0 = removed)
+				if step == 0:
+					arr.remove_at(capture_idx2)
+					for n in range(capture_idx2 + 1, arr.size() + 2):
+						renumber[n] = 0 if n == capture_idx2 + 1 else n - 1
+				else:
+					var other := capture_idx2 + step
+					var moved = arr[capture_idx2]
+					arr[capture_idx2] = arr[other]
+					arr[other] = moved
+					renumber[capture_idx2 + 1] = other + 1
+					renumber[other + 1] = capture_idx2 + 1
+				_renumber_record_refs(arr, prop_def.get("item_index_refs", []), renumber)
+				_set_record_array(brick_instance, property_name, arr)
+				_fill_record_list.call_deferred(list_vbox, graph_node, brick_instance, prop_def)
+				graph_node.reset_size.call_deferred()
+			)
+			rows[0].add_child(btn)
+		list_vbox.add_child(record_box)
+
+
+## A dropdown of the brick's Target Node Inspector properties (same list as
+## the Inspector Properties brick's main Property field).
+func _record_target_property(brick_instance, property_name: String, idx: int, field: Dictionary, record: Dictionary) -> Control:
+	var key := str(field.get("key", ""))
+	var option_button = LazyOptionButton.new()
+	_pickers._populate_target_node_property_enum(option_button, brick_instance, record.get(key, ""))
+	# After a Target Node change, a property the new target doesn't have is
+	# cleared, matching the main Property field.
+	if _clear_missing_target_properties and option_button.selected == 0 and not str(record.get(key, "")).is_empty():
+		_set_record_value(brick_instance, property_name, idx, key, "")
+	if field.get("expand", false):
+		option_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	option_button.item_selected.connect(func(index: int):
+		var chosen = option_button.get_item_metadata(index)
+		_set_record_value(brick_instance, property_name, idx, key, "" if chosen == null else str(chosen)))
+	return option_button
+
+
+## Rebuilds every record list on a brick, e.g. after its Target Node changed so
+## property dropdowns inside the rows list the new target's properties.
+func _refresh_record_lists(graph_node: GraphNode, brick_instance) -> void:
+	for list_vbox in graph_node.find_children("RecordListContainer", "VBoxContainer", true, false):
+		var prop_def = list_vbox.get_meta("prop_def", null)
+		if prop_def is Dictionary:
+			_clear_missing_target_properties = true
+			_fill_record_list(list_vbox, graph_node, brick_instance, prop_def)
+			_clear_missing_target_properties = false
+	graph_node.reset_size.call_deferred()
+
+
+func _record_field_visible(field: Dictionary, record: Dictionary) -> bool:
+	var condition = field.get("visible_if", null)
+	if not (condition is Dictionary):
+		return true
+	for k in condition:
+		if bool(record.get(k, false)) != bool(condition[k]):
+			return false
+	return true
+
+
+func _add_record_text_field(target_row: HBoxContainer, brick_instance, property_name: String, idx: int, field: Dictionary, record: Dictionary) -> void:
+	var key := str(field.get("key", ""))
+	if field.has("label"):
+		var caption := Label.new()
+		caption.text = str(field["label"])
+		target_row.add_child(caption)
+	var edit: LineEdit
+	if field.get("node_reference", false):
+		# Type a name, or Ctrl-drag a node here from the Scene dock.
+		edit = NodeReferenceLineEdit.new()
+		edit.configure(panel.editor_interface, key, field.get("accepted_node_types", []), panel.current_node)
+	elif field.has("file_filters"):
+		# Type a path, pick one with ..., or drag a file here from the FileSystem dock.
+		edit = FileDropLineEdit.new()
+		edit.set_filters(field["file_filters"])
+	else:
+		edit = LineEdit.new()
+	_select_line_edit_text_on_focus(edit)
+	edit.text = str(record.get(key, ""))
+	edit.placeholder_text = str(field.get("placeholder", key.capitalize()))
+	if field.has("tooltip"):
+		var drag_hint := ""
+		if field.get("node_reference", false):
+			drag_hint = "\nCtrl-drag a node here from the Scene dock."
+		elif field.has("file_filters"):
+			drag_hint = "\nOr drag a file here from the FileSystem dock."
+		edit.tooltip_text = str(field["tooltip"]) + drag_hint
+	if field.get("expand", false):
+		edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	edit.custom_minimum_size = Vector2(float(field.get("width", 0)), 0)
+	edit.text_changed.connect(func(value: String):
+		_set_record_value(brick_instance, property_name, idx, key, value))
+	if edit.has_signal("file_dropped"):
+		edit.file_dropped.connect(func(path: String):
+			edit.text = path
+			_set_record_value(brick_instance, property_name, idx, key, path))
+	if edit.has_signal("node_reference_dropped"):
+		edit.node_reference_dropped.connect(func(value: String):
+			_set_record_value(brick_instance, property_name, idx, key, value))
+	target_row.add_child(edit)
+
+	if field.has("file_filters"):
+		var pick := Button.new()
+		pick.text = "..."
+		pick.tooltip_text = "Choose a file"
+		var filters := str(field["file_filters"])
+		pick.pressed.connect(func():
+			var dialog := EditorFileDialog.new()
+			dialog.file_mode = EditorFileDialog.FILE_MODE_OPEN_FILE
+			for f in filters.split(","):
+				dialog.add_filter(f.strip_edges())
+			panel.add_child(dialog)
+			dialog.popup_centered(Vector2(900, 700))
+			dialog.file_selected.connect(func(path: String):
+				edit.text = path
+				_set_record_value(brick_instance, property_name, idx, key, path)
+				dialog.queue_free())
+			dialog.canceled.connect(dialog.queue_free)
+		)
+		target_row.add_child(pick)
+
+
+func _record_check(list_vbox: VBoxContainer, graph_node: GraphNode, brick_instance, prop_def: Dictionary, idx: int, field: Dictionary, record: Dictionary) -> CheckBox:
+	var key := str(field.get("key", ""))
+	var check := CheckBox.new()
+	check.text = str(field.get("label", key.capitalize()))
+	check.button_pressed = bool(record.get(key, false))
+	check.tooltip_text = str(field.get("tooltip", ""))
+	check.toggled.connect(func(on: bool):
+		var records := _record_array(brick_instance, str(prop_def["name"]))
+		if idx >= records.size():
+			return
+		records[idx][key] = on
+		# Ticking a box that reveals an empty sub-list starts it with one entry.
+		if on:
+			for other in prop_def.get("item_fields", []):
+				if str(other.get("kind", "")) == "sublist" and other.get("visible_if", {}).get(key, false):
+					var sub_key := str(other["key"])
+					if not (records[idx].get(sub_key) is Array) or records[idx][sub_key].is_empty():
+						records[idx][sub_key] = [(other.get("item_default", {}) as Dictionary).duplicate(true)]
+		_set_record_array(brick_instance, str(prop_def["name"]), records)
+		_fill_record_list.call_deferred(list_vbox, graph_node, brick_instance, prop_def)
+		graph_node.reset_size.call_deferred())
+	return check
+
+
+func _record_sublist(list_vbox: VBoxContainer, graph_node: GraphNode, brick_instance, prop_def: Dictionary, idx: int, field: Dictionary, record: Dictionary) -> VBoxContainer:
+	var property_name := str(prop_def["name"])
+	var key := str(field.get("key", ""))
+	var sub_fields: Array = field.get("fields", [])
+	var entries: Array = record.get(key, []) if record.get(key) is Array else []
+	var box := VBoxContainer.new()
+	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	box.add_theme_constant_override("separation", 4)
+	for e in entries.size():
+		var entry: Dictionary = entries[e] if entries[e] is Dictionary else {}
+		var row := HBoxContainer.new()
+		var number := Label.new()
+		number.text = "  %d." % (e + 1)
+		row.add_child(number)
+		for sub in sub_fields:
+			var sub_key := str(sub.get("key", ""))
+			if sub.has("label"):
+				var caption := Label.new()
+				caption.text = str(sub["label"])
+				row.add_child(caption)
+			var edit := LineEdit.new()
+			_select_line_edit_text_on_focus(edit)
+			edit.text = str(entry.get(sub_key, ""))
+			edit.placeholder_text = str(sub.get("placeholder", sub_key.capitalize()))
+			edit.tooltip_text = str(sub.get("tooltip", ""))
+			if sub.get("expand", false):
+				edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			edit.custom_minimum_size = Vector2(float(sub.get("width", 0)), 0)
+			edit.text_changed.connect(func(value: String):
+				var records := _record_array(brick_instance, property_name)
+				if idx >= records.size() or not (records[idx].get(key) is Array) or e >= records[idx][key].size():
+					return
+				records[idx][key][e][sub_key] = value
+				_set_record_array(brick_instance, property_name, records))
+			row.add_child(edit)
+		var remove := Button.new()
+		remove.text = "-"
+		remove.tooltip_text = "Remove"
+		remove.custom_minimum_size = Vector2(26, 0)
+		remove.pressed.connect(func():
+			var records := _record_array(brick_instance, property_name)
+			if idx < records.size() and records[idx].get(key) is Array and e < records[idx][key].size():
+				records[idx][key].remove_at(e)
+				_set_record_array(brick_instance, property_name, records)
+			_fill_record_list.call_deferred(list_vbox, graph_node, brick_instance, prop_def)
+			graph_node.reset_size.call_deferred())
+		row.add_child(remove)
+		box.add_child(row)
+	var add := Button.new()
+	add.text = str(field.get("add_label", "+ Add"))
+	add.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	add.disabled = entries.size() >= int(field.get("max", 99))
+	add.pressed.connect(func():
+		var records := _record_array(brick_instance, property_name)
+		if idx >= records.size():
+			return
+		var list: Array = records[idx].get(key, []) if records[idx].get(key) is Array else []
+		list.append((field.get("item_default", {}) as Dictionary).duplicate(true))
+		records[idx][key] = list
+		_set_record_array(brick_instance, property_name, records)
+		_fill_record_list.call_deferred(list_vbox, graph_node, brick_instance, prop_def)
+		graph_node.reset_size.call_deferred())
+	box.add_child(add)
+	return box
+
+
+## Rewrites fields that point at items by number after items move or are removed.
+## renumber maps old numbers (1 = first) to new ones; 0 means the item was removed
+## (the reference is cleared).
+static func _renumber_record_refs(records: Array, refs: Array, renumber: Dictionary) -> void:
+	for record in records:
+		if not (record is Dictionary):
+			continue
+		for ref in refs:
+			var key := str(ref.get("key", ""))
+			var holders: Array = [record]
+			if ref.has("list"):
+				holders = record.get(str(ref["list"]), []) if record.get(str(ref["list"])) is Array else []
+			for holder in holders:
+				if not (holder is Dictionary) or not holder.has(key):
+					continue
+				var text := str(holder[key]).strip_edges()
+				if text.is_valid_int() and renumber.has(int(text)):
+					var moved_to: int = renumber[int(text)]
+					holder[key] = "" if moved_to == 0 else str(moved_to)
+
+
+## A deep copy of the record list, so edits never touch saved data in place.
+func _record_array(brick_instance, property_name: String) -> Array:
+	var value = brick_instance.get_property(property_name)
+	var out: Array = []
+	if value is Array:
+		for item in value:
+			out.append((item as Dictionary).duplicate(true) if item is Dictionary else {})
+	return out
+
+
+func _set_record_array(brick_instance, property_name: String, records: Array) -> void:
+	brick_instance.set_property(property_name, records)
+	panel._save_graph_to_metadata()
+
+
+func _set_record_value(brick_instance, property_name: String, index: int, key: String, value) -> void:
+	var records := _record_array(brick_instance, property_name)
+	if index >= records.size():
+		return
+	records[index][key] = value
+	_set_record_array(brick_instance, property_name, records)
+
+
+const FILE_FIELD_HINT := "Choose with ..., or drag a file here from the FileSystem dock."
+
+
+## A file-picker field's stored path. Strips anything after the first line,
+## which repairs values corrupted by the old tooltip-based sync.
+static func clean_file_path(value) -> String:
+	return str(value).get_slice("\n", 0).strip_edges()
+
+
+## Stores a file field's full path in metadata (what the graph sync reads)
+## and shows it in the tooltip for the user only.
+static func set_file_line_edit_path(line_edit: LineEdit, path: String) -> void:
+	line_edit.set_meta("file_path", path)
+	line_edit.tooltip_text = path + ("\n" if not path.is_empty() else "") + FILE_FIELD_HINT
+
+
+func _on_file_dropped(path: String, graph_node: GraphNode, brick_instance, property_name: String) -> void:
+	brick_instance.set_property(property_name, path)
+	var line_edit := graph_node.find_child("PropertyControl_" + property_name, true, false) as LineEdit
+	if line_edit:
+		line_edit.text = path.get_file()
+		set_file_line_edit_path(line_edit, path)
+	panel._save_graph_to_metadata()
+	_update_conditional_visibility(graph_node, brick_instance)
+	refresh_item_list_editor(graph_node, brick_instance)
+	typing_assistance.refresh_graph(graph_node)
+
+
+# === Shared item list (Inventory) ===============================================
+# A property definition with "item_list_editor": true shows the items of the
+# LBItemList file named by the brick's item_list property (name, picture, stack
+# size, description). Edits are saved straight into that file, which every
+# Inventory brick shares; the file is created when the first item is added.
+
+const ITEM_LIST_EDITOR_NAME := "ItemListEditor"
+
+
+func _build_item_list_editor(graph_node: GraphNode, brick_instance, prop_def: Dictionary) -> VBoxContainer:
+	var vbox := VBoxContainer.new()
+	vbox.name = ITEM_LIST_EDITOR_NAME
+	vbox.add_theme_constant_override("separation", 6)
+	vbox.set_meta("prop_def", prop_def)
+	_fill_item_list_editor(vbox, graph_node, brick_instance)
+	return vbox
+
+
+## Rebuilds the item list editor (after the item list file changes).
+func refresh_item_list_editor(graph_node: GraphNode, brick_instance) -> void:
+	var editor := graph_node.find_child(ITEM_LIST_EDITOR_NAME, true, false) as VBoxContainer
+	if editor:
+		_fill_item_list_editor(editor, graph_node, brick_instance)
+		graph_node.reset_size.call_deferred()
+
+
+func _item_list_path(brick_instance) -> String:
+	var path := str(brick_instance.get_property("item_list", "")).strip_edges()
+	return path if not path.is_empty() else "res://item_list.tres"
+
+
+## The LBItemList at path (the same copy the editor uses), a new empty one if
+## there is no file yet, or null if the file is something else.
+func _load_item_list(path: String):
+	if ResourceLoader.exists(path):
+		var res = ResourceLoader.load(path, "", ResourceLoader.CACHE_MODE_REUSE)
+		return res if res != null and res.get_script() == LBItemListScript else null
+	return LBItemListScript.new()
+
+
+func _save_item_list(list, path: String) -> void:
+	if list.resource_path.is_empty():
+		list.take_over_path(path)
+	var err := ResourceSaver.save(list, path)
+	if err != OK:
+		push_warning("Logic Bricks: could not save the item list %s (error %d)." % [path, err])
+		return
+	if panel and panel.editor_interface:
+		panel.editor_interface.get_resource_filesystem().update_file(path)
+
+
+func _fill_item_list_editor(vbox: VBoxContainer, graph_node: GraphNode, brick_instance) -> void:
+	for c in vbox.get_children():
+		vbox.remove_child(c)
+		c.queue_free()
+	var path := _item_list_path(brick_instance)
+	var list = _load_item_list(path)
+
+	var header := HBoxContainer.new()
+	var title := Label.new()
+	title.text = "Items:"
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header.add_child(title)
+	var add_btn := Button.new()
+	add_btn.text = "+"
+	add_btn.tooltip_text = "Add an item"
+	add_btn.custom_minimum_size = Vector2(28, 0)
+	add_btn.disabled = list == null
+	header.add_child(add_btn)
+	vbox.add_child(header)
+
+	var note := Label.new()
+	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	note.custom_minimum_size = Vector2(300, 0)
+	note.modulate = Color(1, 1, 1, 0.6)
+	note.add_theme_font_size_override("font_size", 11)
+	if list == null:
+		note.text = "%s isn't an item list. Pick or drag an item list file (LBItemList) into Item List." % path.get_file()
+	elif list.items.is_empty():
+		note.text = "Press + to add an item. Items are saved in %s and shared by every Inventory action and trigger." % path
+	else:
+		note.text = "Saved in %s and shared by every Inventory action and trigger." % path
+	vbox.add_child(note)
+	if list == null:
+		return
+
+	add_btn.pressed.connect(func():
+		var item = LBItemScript.new()
+		item.name = _new_item_name(list)
+		list.items.append(item)
+		_save_item_list(list, path)
+		_fill_item_list_editor(vbox, graph_node, brick_instance)
+		graph_node.reset_size.call_deferred()
+		typing_assistance.refresh_graph(graph_node)
+	)
+
+	var seen := {}
+	var item_count: int = list.items.size()
+	for idx in item_count:
+		var item = list.items[idx]
+		if item == null:
+			item = LBItemScript.new()
+			list.items[idx] = item
+		if idx > 0:
+			vbox.add_child(HSeparator.new())
+		var row := HBoxContainer.new()
+		var picture := ImageSlotButton.new()
+		picture.dialog_parent = panel
+		picture.show_texture(item.icon)
+		var capture_item = item
+		picture.texture_chosen.connect(func(texture: Texture2D):
+			capture_item.icon = texture
+			_save_item_list(list, path))
+		row.add_child(picture)
+
+		var fields := VBoxContainer.new()
+		fields.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var top := HBoxContainer.new()
+		var name_edit := LineEdit.new()
+		_select_line_edit_text_on_focus(name_edit)
+		name_edit.text = item.name
+		name_edit.placeholder_text = "Item name, e.g. Coin"
+		name_edit.tooltip_text = "The name Inventory actions and triggers use for this item."
+		name_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var key: String = item.name.strip_edges().to_lower()
+		if not key.is_empty() and seen.has(key):
+			name_edit.add_theme_color_override("font_color", Color(1.0, 0.72, 0.2))
+			name_edit.tooltip_text = "Another item already has this name. Give each item its own name."
+		seen[key] = true
+		name_edit.text_changed.connect(func(value: String):
+			capture_item.name = value.strip_edges()
+			_save_item_list(list, path)
+			typing_assistance.refresh_graph(graph_node))
+		top.add_child(name_edit)
+
+		var stack_label := Label.new()
+		stack_label.text = "Stack"
+		stack_label.tooltip_text = "How many fit in one slot. 1 = never stacks (swords, keys)."
+		top.add_child(stack_label)
+		var stack := SpinBox.new()
+		stack.min_value = 1
+		stack.max_value = 9999
+		stack.value = item.max_stack
+		stack.tooltip_text = stack_label.tooltip_text
+		stack.custom_minimum_size = Vector2(70, 0)
+		stack.value_changed.connect(func(value: float):
+			capture_item.max_stack = int(value)
+			_save_item_list(list, path))
+		top.add_child(stack)
+
+		for action in [["▲", "Move up", -1], ["▼", "Move down", 1], ["-", "Remove this item", 0]]:
+			var btn := Button.new()
+			btn.text = action[0]
+			btn.tooltip_text = action[1]
+			btn.custom_minimum_size = Vector2(26, 0)
+			var step: int = action[2]
+			var capture_idx: int = idx
+			btn.disabled = (step == -1 and idx == 0) or (step == 1 and idx == item_count - 1)
+			btn.pressed.connect(func():
+				if capture_idx >= list.items.size():
+					return
+				if step == 0:
+					list.items.remove_at(capture_idx)
+				else:
+					var other: int = capture_idx + step
+					var moved = list.items[capture_idx]
+					list.items[capture_idx] = list.items[other]
+					list.items[other] = moved
+				_save_item_list(list, path)
+				_fill_item_list_editor.call_deferred(vbox, graph_node, brick_instance)
+				graph_node.reset_size.call_deferred()
+				typing_assistance.refresh_graph(graph_node)
+			)
+			top.add_child(btn)
+		fields.add_child(top)
+
+		var description := LineEdit.new()
+		_select_line_edit_text_on_focus(description)
+		description.text = item.description
+		description.placeholder_text = "Description (shown when the mouse rests on it)"
+		description.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		description.text_changed.connect(func(value: String):
+			capture_item.description = value
+			_save_item_list(list, path))
+		fields.add_child(description)
+		row.add_child(fields)
+		vbox.add_child(row)
+
+
+func _new_item_name(list) -> String:
+	var n: int = list.items.size() + 1
+	while list.find("Item %d" % n) != null:
+		n += 1
+	return "Item %d" % n
+
+
 func _get_all_animations_in_scene() -> Array[String]:
 	return _pickers._get_all_animations_in_scene()
 
@@ -822,11 +1510,11 @@ func _refresh_variable_brick_operation_control(graph_node: GraphNode, brick_inst
 	var property_name := "evaluation_type" if script_name == "variable_sensor" else ("mode" if script_name == "variable_actuator" else "")
 	if property_name.is_empty():
 		return
-	var option: OptionButton = null
+	var option = null
 	for child in graph_node.get_children():
 		if child is HBoxContainer:
 			var candidate = child.get_node_or_null("PropertyControl_" + property_name)
-			if candidate is OptionButton:
+			if candidate is LazyOptionButton or candidate is OptionButton:
 				option = candidate
 				break
 	if option == null:
@@ -941,6 +1629,37 @@ static func _clamp_to_range(value, prop_def: Dictionary):
 	return clampf(value, lo, hi)
 
 
+## Builds "Label: <widget>" for a property definition with a "widget" script
+## (core/brick_widget.gd). Returns null, after one warning, when the script is
+## missing or is not a BrickWidget, so the caller shows the normal field.
+var _widget_warned := {}
+
+func _create_widget_field(graph_node: GraphNode, brick_instance, prop_def: Dictionary, property_name: String, property_value) -> Control:
+	var path := str(prop_def.get("widget", ""))
+	var script: Script = load(path) as Script if ResourceLoader.exists(path) else null
+	var widget = null
+	if script != null and script.can_instantiate():
+		widget = script.new()
+	if widget == null or not (widget is BrickWidget):
+		if widget is Node:
+			widget.free()
+		if not _widget_warned.has(path):
+			_widget_warned[path] = true
+			push_warning("Logic Bricks: could not use the widget %s for \"%s\" (missing, or does not extend core/brick_widget.gd). Showing the normal field." % [path, property_name])
+		return null
+	var hbox := HBoxContainer.new()
+	var label := Label.new()
+	label.text = _format_property_name(property_name) + ":"
+	hbox.add_child(label)
+	widget.name = "PropertyControl_" + property_name
+	widget.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	widget.setup(brick_instance, property_name, prop_def, panel.current_node)
+	widget.set_value(property_value)
+	widget.value_changed.connect(_on_property_changed.bind(graph_node, property_name))
+	hbox.add_child(widget)
+	return hbox
+
+
 func _on_property_changed(value, graph_node: GraphNode, property_name: String) -> void:
 	if graph_node.has_meta("brick_data"):
 		var brick_data = graph_node.get_meta("brick_data")
@@ -961,6 +1680,7 @@ func _on_property_changed(value, graph_node: GraphNode, property_name: String) -
 
 		if property_name == "target_node" and brick_instance.get_script().resource_path.ends_with("property_actuator.gd"):
 			_refresh_target_node_property_dropdown(graph_node, brick_instance)
+			_refresh_record_lists(graph_node, brick_instance)
 
 		if brick_data.get("brick_type", "") == "controller" and property_name in ["state_id", "all_states"]:
 			_update_controller_title(graph_node, brick_instance)
@@ -1025,11 +1745,11 @@ func _on_enum_property_changed(index: int, graph_node: GraphNode, property_name:
 		return
 
 	# Get the actual OptionButton control to access its metadata
-	var option_button: OptionButton = null
+	var option_button = null
 	for child in graph_node.get_children():
 		if child is HBoxContainer:
 			var control = child.get_node_or_null("PropertyControl_" + property_name)
-			if control and control is OptionButton:
+			if control and (control is LazyOptionButton or control is OptionButton):
 				option_button = control
 				break
 
@@ -1107,7 +1827,7 @@ func _on_enum_property_changed(index: int, graph_node: GraphNode, property_name:
 	typing_assistance.refresh_graph(graph_node)
 
 
-func _populate_dynamic_enum(option_button: OptionButton, brick_instance, property_name: String, hint_string: String, property_value) -> bool:
+func _populate_dynamic_enum(option_button, brick_instance, property_name: String, hint_string: String, property_value) -> bool:
 	if hint_string == "__TARGET_NODE_PROPERTY_LIST__":
 		_populate_target_node_property_enum(option_button, brick_instance, property_value)
 		return true
@@ -1135,7 +1855,7 @@ func _resolve_property_actuator_target(brick_instance):
 	return _pickers._resolve_property_actuator_target(brick_instance)
 
 
-func _populate_target_node_property_enum(option_button: OptionButton, brick_instance, property_value) -> void:
+func _populate_target_node_property_enum(option_button, brick_instance, property_value) -> void:
 	_pickers._populate_target_node_property_enum(option_button, brick_instance, property_value)
 
 
@@ -1146,8 +1866,8 @@ func _refresh_target_node_property_dropdown(graph_node: GraphNode, brick_instanc
 func _refresh_state_dropdown(graph_node: GraphNode, brick_instance) -> void:
 	for child in graph_node.get_children():
 		var control = child.find_child("PropertyControl_state_id", true, false)
-		if control and control is OptionButton:
-			var option_button: OptionButton = control
+		if control and (control is LazyOptionButton or control is OptionButton):
+			var option_button = control
 			var current_value = brick_instance.get_property("state_id", "")
 			option_button.clear()
 			_populate_dynamic_enum(option_button, brick_instance, "state_id", "__STATE_LIST__", current_value)

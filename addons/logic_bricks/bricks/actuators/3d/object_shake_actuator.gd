@@ -148,8 +148,7 @@ func generate_code(node: Node, chain_name: String) -> Dictionary:
 func _resolve_object_shake_target_{helper_suffix}(target_name: String) -> Node3D:
 	if target_name == "self":
 		return self as Node3D
-	var _shake_root: Node = self
-	var _shake_found = _shake_root.find_child(target_name, true, false)
+	var _shake_found = _lb_find_target(target_name)
 	if _shake_found is Node3D:
 		return _shake_found as Node3D
 	return null
